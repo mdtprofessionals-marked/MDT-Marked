@@ -52,10 +52,17 @@
     <p class="hint">These start from Settings. Changing them here only changes this quotation.</p>
     <label class="row" style="gap:6px;margin-top:6px"><input type="checkbox" id="q-bank" style="width:auto" checked> Show account details on the quotation</label></div>
 
-  <div class="card"><h2>MDT signature</h2>
-    <p class="hint" style="margin-top:0">Sign with your finger (or mouse) in the box. It is printed on the PDF above your name. Only MDT signs.</p>
-    <div style="border:1px dashed var(--teal);border-radius:8px;background:#fff;width:100%;max-width:340px"><canvas id="sig" width="340" height="136" style="width:100%;height:auto;display:block;touch-action:none;border-radius:8px"></canvas></div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost sm" onclick="sigClear()">Clear signature</button><button class="btn ghost sm" onclick="sigSaveDefault()">Save as my default on this device</button><button class="btn ghost sm" onclick="sigUseDefault()">Use my saved signature</button></div>
+  <div class="card" style="border:2px solid var(--teal);box-shadow:0 4px 14px rgba(19,163,180,.18)"><h2 style="color:var(--teal-d)">✍ MDT signature — sign here</h2>
+    <p class="hint" style="margin-top:0">Sign inside the blue box with your finger. It prints on the PDF above your name. Only MDT signs.</p>
+    <div class="grid g2" style="align-items:end">
+      <div style="position:relative;border:3px solid var(--teal);border-radius:12px;background:#effbfd;max-width:440px;width:100%">
+        <canvas id="sig" width="440" height="190" style="width:100%;height:auto;display:block;touch-action:none;border-radius:9px;position:relative;z-index:2"></canvas>
+        <div style="position:absolute;left:14px;bottom:34px;right:14px;border-bottom:2px solid #7fc9d3;z-index:1"></div>
+        <div style="position:absolute;left:16px;bottom:10px;font-size:12px;font-weight:700;color:#4a9aa5;letter-spacing:.06em;z-index:1">✕  SIGN ABOVE THE LINE</div>
+      </div>
+      <div><label class="f">Date signed</label><input id="q-sigdate" type="date"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" onclick="sigClear()">Clear signature</button><button class="btn ghost sm" onclick="sigSaveDefault()">Save as my default on this device</button><button class="btn ghost sm" onclick="sigUseDefault()">Use my saved signature</button></div>
     <p class="hint" id="sig-msg" style="margin:6px 0 0"></p></div>
 
   <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveQ()">Save quotation</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newQ()">New quotation</button><span class="hint" id="msg"></span></div>
@@ -70,7 +77,7 @@
 const $ = id => document.getElementById(id);
 let curKey = null, items = [], sigData = "";
 const SIG = $("sig"), sctx = SIG.getContext("2d");
-sctx.lineWidth = 2.6; sctx.lineCap = "round"; sctx.lineJoin = "round"; sctx.strokeStyle = "#0b2545";
+sctx.lineWidth = 3; sctx.lineCap = "round"; sctx.lineJoin = "round"; sctx.strokeStyle = "#0b2545";
 let drawing = false, last = null;
 function sp(e){ const r = SIG.getBoundingClientRect(); return { x:(e.clientX - r.left) * SIG.width / r.width, y:(e.clientY - r.top) * SIG.height / r.height }; }
 SIG.addEventListener("pointerdown", e => { drawing = true; last = sp(e); try{ SIG.setPointerCapture(e.pointerId); }catch(x){} sctx.beginPath(); sctx.arc(last.x, last.y, 1.2, 0, 7); sctx.fillStyle = "#0b2545"; sctx.fill(); e.preventDefault(); });
@@ -110,7 +117,7 @@ function readForm(){
   return { no:$("q-no").value, date:v("q-date"), valid:v("q-valid"), status:v("q-status"), subject:v("q-subject"), by:v("q-by"), title:v("q-title"), ref:v("q-ref"),
     cust:{ id:$("c-pick").value, name:v("c-name"), attn:v("c-attn"), addr:v("c-addr"), phone:v("c-phone"), email:v("c-email") },
     items:items.slice(), discT:$("q-dt").value, discV:v("q-dv"), gstOn:$("q-gst").checked, gstRate:v("q-gr"), notes:$("q-notes").value.trim(), terms:$("q-terms").value.trim(), bank:$("q-bank").checked,
-    sig:sigData, bankInfo:{ name:v("b-name"), ac:v("b-ac"), no:v("b-no"), br:v("b-br"), sw:v("b-sw") } };
+    sig:sigData, sigDate:v("q-sigdate"), bankInfo:{ name:v("b-name"), ac:v("b-ac"), no:v("b-no"), br:v("b-br"), sw:v("b-sw") } };
 }
 function calc(){
   const q = readForm(), T = totals(q);
@@ -120,7 +127,7 @@ function calc(){
 }
 function fillForm(q, key){
   curKey = key; const S = MDT.settings(), set = (id,v) => $(id).value = v == null ? "" : v;
-  set("q-no", q.no); set("q-date", q.date); set("q-valid", q.valid); set("q-status", q.status || "Draft"); set("q-subject", q.subject); set("q-by", q.by); set("q-title", q.title); set("q-ref", q.ref);
+  set("q-no", q.no); set("q-date", q.date); set("q-valid", q.valid); set("q-status", q.status || "Draft"); set("q-subject", q.subject); set("q-sigdate", q.sigDate || MDT.today()); set("q-by", q.by); set("q-title", q.title); set("q-ref", q.ref);
   fillPick(); set("c-pick", q.cust && q.cust.id); const c = q.cust || {}; set("c-name", c.name); set("c-attn", c.attn); set("c-addr", c.addr); set("c-phone", c.phone); set("c-email", c.email);
   items = (q.items && q.items.length) ? q.items.map(x => Object.assign({}, x)) : [{ desc:"", qty:"1", unit:"each", price:"" }];
   set("q-dt", q.discT || "K"); set("q-dv", q.discV); $("q-gst").checked = q.gstOn !== false; set("q-gr", q.gstRate != null && q.gstRate !== "" ? q.gstRate : S.gst);
@@ -194,19 +201,22 @@ function buildPdf(q){
   y += tl.length * 6 - 2; doc.setFillColor.apply(doc, MDT.NAVY); doc.rect(124, y, R - 124, 9, "F"); doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(11);
   doc.text("TOTAL (" + (S.currency || "PGK") + ")", 128, y + 6.2); doc.text(MDT.moneyP(T.total), R - 3, y + 6.2, { align:"right" }); doc.setTextColor(27,42,58);
   y += 15; doc.setFont("helvetica","italic"); doc.setFontSize(9); const wl = doc.splitTextToSize("Amount in words: " + amountWords(T.total), R - L); doc.text(wl, L, y); y += wl.length * 4.4 + 4;
-  const section = (title, text) => { doc.setFontSize(9.5); const lines = doc.splitTextToSize(text, R - L); y = MDT.pdfEnsure(doc, y, 6 + lines.length * 4.4 + 4);
-    doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text(title, L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.text(lines, L, y + 5.5); y += 6 + lines.length * 4.4 + 3; };
+  const section = (title, text) => { doc.setFontSize(8.8); const lines = doc.splitTextToSize(text, R - L); y = MDT.pdfEnsure(doc, y, 5 + lines.length * 4 + 3);
+    doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text(title, L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(8.8); doc.text(lines, L, y + 5); y += 5 + lines.length * 4 + 3; };
   if(q.notes) section("Notes", q.notes);
   if(q.terms) section("Terms and conditions", q.terms);
   const bi = q.bankInfo || {}, bank = [["Bank name", bi.name],["Account name", bi.ac],["Account number", bi.no],["Branch", bi.br],["Swift / BSB", bi.sw]].filter(b => b[1]);
-  if(q.bank && bank.length){ y = MDT.pdfEnsure(doc, y, 8 + bank.length * 5); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Payment details", L, y); doc.setTextColor(27,42,58); doc.setFontSize(9.5);
-    bank.forEach((b,i) => { doc.setFont("helvetica","bold"); doc.text(b[0] + ":", L, y + 6 + i*5); doc.setFont("helvetica","normal"); doc.text(String(b[1]), L + 32, y + 6 + i*5); }); y += 8 + bank.length * 5 + 2; }
-  // MDT signature block, kept together
-  y = MDT.pdfEnsure(doc, y + 4, 40);
-  doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("For and on behalf of " + S.name, L, y); doc.setTextColor(27,42,58);
-  y += 20; if(q.sig){ try{ doc.addImage(q.sig, "PNG", L, y - 19, 47, 18.8); }catch(e){} } doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(L + 90, y, L + 130, y);
-  doc.setFont("helvetica","bold"); doc.setFontSize(9.5); doc.text(q.by || "Authorised signatory", L, y + 5); doc.setFont("helvetica","normal"); doc.setFontSize(8.5);
-  doc.text(q.title ? q.title : "Authorised signature", L, y + 9.5); doc.text("Date", L + 90, y + 5);
+  // bottom row: payment details (left) and MDT signature (right), always together on one page
+  y = MDT.pdfEnsure(doc, y + 2, 44);
+  if(q.bank && bank.length){ doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Payment details", L, y + 3); doc.setTextColor(27,42,58); doc.setFontSize(9);
+    bank.forEach((b,i) => { doc.setFont("helvetica","bold"); doc.text(b[0] + ":", L, y + 9 + i*5); doc.setFont("helvetica","normal"); doc.text(String(b[1]), L + 32, y + 9 + i*5); }); }
+  const X = 112; doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor.apply(doc, MDT.NAVY);
+  const fl = doc.splitTextToSize("For and on behalf of " + S.name, R - X); doc.text(fl, X, y + 3); doc.setTextColor(27,42,58);
+  const ly = y + 29; if(q.sig){ try{ doc.addImage(q.sig, "PNG", X, ly - 20, 46, 19.8); }catch(e){} }
+  doc.setDrawColor(100,116,139); doc.line(X, ly, X + 52, ly); doc.line(X + 58, ly, R, ly);
+  if(q.sigDate){ doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.text(MDT.fmtDate(q.sigDate), X + 58, ly - 1.5); }
+  doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.text(q.by || "Authorised signatory", X, ly + 4.5); doc.setFont("helvetica","normal"); doc.setFontSize(8.5);
+  doc.text(q.title ? q.title : "Authorised signature", X, ly + 8.8); doc.text("Date", X + 58, ly + 4.5);
   MDT.pdfSave(doc, MDT.fileDate() + " Quotation " + q.no + " " + (q.cust.name || "") + ".pdf");
 }
 window.mdtAfterSync = () => { renderSaved(); fillPick(); };
