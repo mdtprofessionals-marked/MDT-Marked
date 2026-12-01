@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rental Payments</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+</head><body data-page="payments.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" data-t="app:payments">Rental Payments</h1>
+  <p class="sub">Choose a month. Every active customer is listed with the fee due. Press “Record payment” when money comes in. Part payments are fine.</p>
+  <div class="card">
+    <div class="row sp">
+      <div class="row"><button class="btn ghost sm" onclick="step(-1)">‹ Prev</button><input id="month" type="month" style="width:170px"><button class="btn ghost sm" onclick="step(1)">Next ›</button>
+        <input id="q" placeholder="Search customer…" style="max-width:220px"></div>
+      <div class="row"><button class="btn ghost" onclick="monthPdf()">Month statement PDF</button></div>
+    </div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Rental</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Last paid</th><th></th></tr></thead>
+    <tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div></div>
+</div>
+
+<div class="modal" id="m-pay"><div class="sheet">
+  <div class="sheet-h"><b id="p-title">Payment</b><button onclick="MDT.modal('m-pay',false)">×</button></div>
+  <div class="sheet-b">
+    <div class="grid g3">
+      <div><label class="f">Fee due this month (K)</label><input id="p-due" inputmode="decimal" onchange="saveDue()"></div>
+      <div><label class="f">Paid so far</label><input id="p-paid" readonly></div>
+      <div><label class="f">Balance</label><input id="p-bal" readonly></div>
+    </div>
+    <h3 style="margin:16px 0 6px;font-size:14px;color:var(--navy)">Payments received</h3>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th></th></tr></thead><tbody id="p-list"></tbody></table></div>
+    <div class="needs-edit">
+    <h3 style="margin:16px 0 6px;font-size:14px;color:var(--navy)">Record a new payment</h3>
+    <div class="grid g4">
+      <div><label class="f">Date</label><input id="n-date" type="date"></div>
+      <div><label class="f">Amount (K)</label><input id="n-amt" inputmode="decimal"></div>
+      <div><label class="f">Method</label><select id="n-meth"><option>Cash</option><option>Bank transfer</option><option>EFTPOS</option><option>Cheque</option><option>Mobile money</option><option>Other</option></select></div>
+      <div><label class="f">Reference / receipt no.</label><input id="n-ref"></div>
+    </div>
+    <div style="margin-top:8px"><label class="f">Note (optional)</label><input id="n-note"></div>
+    <p class="hint" id="p-err" style="color:var(--red);margin:8px 0 0"></p></div>
+  </div>
+  <div class="sheet-f"><button class="btn ghost" onclick="MDT.modal('m-pay',false)">Close</button><button class="btn teal needs-edit" onclick="addPay()">Add payment</button></div>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+let cur = null;   // customer id in the open window
+$("month").value = /^\d{4}-\d{2}$/.test(qs.get("m")||"") ? qs.get("m") : MDT.thisMonth();
+if(qs.get("c")){ const c = MDT.customer(qs.get("c")); if(c) $("q").value = c.name; }
+function ym(){ return $("month").value || MDT.thisMonth(); }
+function step(d){ const p = ym().split("-"); const dt = new Date(+p[0], +p[1]-1+d, 1); $("month").value = dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0"); render(); }
+function stPill(s){ return '<span class="pill '+({Paid:"p-green",Unpaid:"p-red","Part paid":"p-amber"}[s]||"p-grey")+'">'+s+'</span>'; }
+function rowsNow(){ const q = $("q").value.toLowerCase().trim(); return MDT.monthRows(ym()).filter(r => !q || r.c.name.toLowerCase().indexOf(q) >= 0); }
+function render(){
+  const all = MDT.monthRows(ym()), rows = rowsNow();
+  const due = all.reduce((s,r)=>s+r.due,0), paid = all.reduce((s,r)=>s+r.paid,0), bal = MDT.r2(due-paid);
+  $("tiles").innerHTML = [["Total due",MDT.money(due),""],["Collected",MDT.money(paid),"green"],["Outstanding",MDT.money(bal),bal>0.004?"red":"green"],["Customers paid in full",all.filter(r=>r.status==="Paid").length+" of "+all.length,"amber"]]
+    .map(t=>'<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>').join("");
+  $("rows").innerHTML = rows.length ? rows.map(r => { const last = (r.rec && r.rec.payments || []).map(p=>p.date).sort().pop();
+    return '<tr><td><b>'+MDT.esc(r.c.name)+'</b><div class="hint">'+MDT.esc(r.c.type)+'</div></td><td>'+MDT.esc(r.c.item)+'</td><td class="num">'+MDT.money(r.due)+'</td><td class="num">'+MDT.money(r.paid)+'</td>'
+    + '<td class="num" style="'+(r.bal>0.004?'color:var(--red);font-weight:700':'')+'">'+MDT.money(r.bal)+'</td><td>'+stPill(r.status)+'</td><td>'+(last?MDT.fmtDate(last):'—')+'</td>'
+    + '<td class="num"><button class="btn teal sm" onclick="openPay(\''+r.c.id+'\')">'+(MDT.can("edit")?'Record payment':'View')+'</button></td></tr>'; }).join("")
+    : '<tr><td colspan="8" class="empty">No customers are billed for this month. Add customers in the Customer Register first.</td></tr>';
+  const tot = rows.reduce((a,r)=>({d:a.d+r.due,p:a.p+r.paid}),{d:0,p:0});
+  $("foot").innerHTML = rows.length ? '<tr><td colspan="2">TOTAL ('+rows.length+')</td><td class="num">'+MDT.money(tot.d)+'</td><td class="num">'+MDT.money(tot.p)+'</td><td class="num">'+MDT.money(tot.d-tot.p)+'</td><td colspan="3"></td></tr>' : "";
+}
+function openPay(id){
+  cur = id; const c = MDT.customer(id); if(!c) return;
+  $("p-title").textContent = c.name + " — " + MDT.monthLabel(ym()); $("p-err").textContent = "";
+  $("n-date").value = MDT.today(); $("n-ref").value = ""; $("n-note").value = ""; $("n-meth").value = "Cash";
+  refreshModal(true); MDT.modal("m-pay", true);
+}
+function refreshModal(first){
+  const c = MDT.customer(cur), rec = MDT.get(MDT.payKey(ym(), cur)), r = MDT.monthRows(ym()).filter(x => x.c.id === cur)[0] || { due:MDT.num(c.fee), paid:0, bal:MDT.num(c.fee) };
+  $("p-due").value = r.due.toFixed(2); $("p-paid").value = MDT.money(r.paid); $("p-bal").value = MDT.money(r.bal);
+  if(first) $("n-amt").value = r.bal > 0 ? r.bal.toFixed(2) : "";
+  const list = (rec && rec.payments) || [];
+  $("p-list").innerHTML = list.length ? list.map((p,i) => '<tr><td>'+MDT.fmtDate(p.date)+'</td><td>'+MDT.esc(p.method)+'</td><td>'+MDT.esc(p.ref)+(p.note?'<div class="hint">'+MDT.esc(p.note)+'</div>':'')+'</td><td class="num">'+MDT.money(p.amount)+'</td>'
+    + '<td class="num"><button class="btn ghost sm" onclick="receipt('+i+')">Receipt</button> <button class="btn danger sm needs-edit" onclick="delPay('+i+')">✕</button></td></tr>').join("") : '<tr><td colspan="5" class="empty">No payment recorded yet for this month.</td></tr>';
+}
+function getRec(){ const c = MDT.customer(cur); return MDT.get(MDT.payKey(ym(), cur)) || { cust:cur, month:ym(), due:MDT.num(c.fee), payments:[] }; }
+function saveDue(){ if(!MDT.can("edit")) return; const rec = getRec(); rec.due = MDT.num($("p-due").value); MDT.put(MDT.payKey(ym(), cur), rec); refreshModal(false); render(); }
+function addPay(){
+  const amt = MDT.num($("n-amt").value); if(amt <= 0) return $("p-err").textContent = "Enter the amount received.";
+  if(!$("n-date").value) return $("p-err").textContent = "Choose the date received.";
+  const rec = getRec(); rec.payments = rec.payments || [];
+  rec.payments.push({ id:MDT.uid(), date:$("n-date").value, amount:MDT.r2(amt), method:$("n-meth").value, ref:$("n-ref").value.trim(), note:$("n-note").value.trim() });
+  if(!MDT.put(MDT.payKey(ym(), cur), rec)) return $("p-err").textContent = "Could not save.";
+  $("p-err").textContent = ""; $("n-amt").value = ""; $("n-ref").value = ""; $("n-note").value = ""; refreshModal(false); render(); MDT.toast("Payment recorded");
+}
+function delPay(i){ if(!confirm("Remove this payment?")) return; const rec = getRec(); rec.payments.splice(i,1); MDT.put(MDT.payKey(ym(), cur), rec); refreshModal(false); render(); }
+function monthPdf(){
+  if(!MDT.pdfOK()) return alert("The PDF tool did not load. Connect to the internet once, then try again.");
+  const rows = rowsNow(), { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" });
+  let y = MDT.pdfHeader(doc, MDT.t("pdf:month"), MDT.monthLabel(ym()));
+  const due = rows.reduce((s,r)=>s+r.due,0), paid = rows.reduce((s,r)=>s+r.paid,0);
+  doc.autoTable({ startY:y, head:[["#","Customer","Rental","Due (K)","Paid (K)","Balance (K)","Status"]],
+    body: rows.map((r,i)=>[i+1, r.c.name, r.c.item||"", r.due.toFixed(2), r.paid.toFixed(2), r.bal.toFixed(2), r.status]),
+    foot:[["","TOTAL","",MDT.r2(due).toFixed(2),MDT.r2(paid).toFixed(2),MDT.r2(due-paid).toFixed(2),""]],
+    styles:{ fontSize:9, cellPadding:2 }, headStyles:{ fillColor:MDT.NAVY }, footStyles:{ fillColor:[234,240,247], textColor:MDT.NAVY, fontStyle:"bold" }, alternateRowStyles:{ fillColor:[246,249,252] },
+    columnStyles:{ 3:{halign:"right"},4:{halign:"right"},5:{halign:"right"} }, rowPageBreak:"avoid", margin:{ left:14, right:14, bottom:18 } });
+  MDT.pdfSave(doc, MDT.fileDate() + " Monthly Rental Statement " + MDT.monthLabel(ym()) + ".pdf");
+}
+function receipt(i){
+  if(!MDT.pdfOK()) return alert("The PDF tool did not load. Connect to the internet once, then try again.");
+  const c = MDT.customer(cur), rec = getRec(), p = rec.payments[i], co = MDT.company(), { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" });
+  let y = MDT.pdfHeader(doc, "PAYMENT RECEIPT", "Receipt no. " + (p.ref || (ym().replace("-","") + "-" + String(p.id).slice(-4).toUpperCase())));
+  doc.setFontSize(11); doc.setFont("helvetica","bold"); doc.text("Received from", 14, y+6); doc.setFont("helvetica","normal");
+  doc.text([c.name, c.addr || "", MDT.where(c)].filter(Boolean), 14, y+12);
+  doc.autoTable({ startY:y+34, theme:"grid", body:[["Date received",MDT.fmtDate(p.date)],["For",(c.item || "Rental fee") + " — " + MDT.monthLabel(ym())],["Payment method",p.method],["Reference",p.ref||"—"],["Amount received",MDT.moneyP(p.amount)],["Fee due for the month",MDT.moneyP(MDT.num(rec.due))],["Balance after this payment",MDT.moneyP(MDT.num(rec.due) - rec.payments.slice(0,i+1).reduce((s,x)=>s+MDT.num(x.amount),0))]],
+    styles:{ fontSize:10.5, cellPadding:3 }, columnStyles:{ 0:{ fontStyle:"bold", fillColor:[234,240,247], cellWidth:60 } }, margin:{ left:14, right:14 } });
+  let y2 = doc.lastAutoTable.finalY + 14; doc.setFontSize(10); doc.text("Thank you for your payment.", 14, y2); doc.line(14, y2+22, 80, y2+22); doc.setFontSize(8.5); doc.text("Received by (" + co.name + ")", 14, y2+27);
+  MDT.pdfSave(doc, MDT.fileDate() + " Receipt " + c.name + " " + MDT.monthLabel(ym()) + ".pdf");
+}
+$("q").addEventListener("input", render); $("month").addEventListener("change", render);
+window.mdtAfterSync = () => { render(); if($("m-pay").classList.contains("open")) refreshModal(false); };
+document.addEventListener("DOMContentLoaded", render);
+</script></body></html>

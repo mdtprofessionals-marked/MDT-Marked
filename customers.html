@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Customer Register</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+</head><body data-page="customers.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" data-t="app:customers">Customer Register</h1>
+  <p class="sub">Everyone who rents from MDT: who they are, where they are, how to reach them, and what they pay each month.</p>
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <div class="row sp" style="margin-bottom:10px">
+      <div class="row" style="flex:1">
+        <input id="q" placeholder="Search name, phone, location…" style="max-width:260px">
+        <select id="fType" style="max-width:150px"><option value="">All types</option><option>Company</option><option>Individual</option></select>
+        <select id="fCit" style="max-width:160px"><option value="">PNG + Foreigner</option><option>Papua New Guinean</option><option>Foreigner</option></select>
+        <select id="fSt" style="max-width:130px"><option value="">All status</option><option>Active</option><option>Inactive</option></select>
+      </div>
+      <div class="row"><button class="btn teal needs-edit" onclick="openForm()">+ Add customer</button><button class="btn ghost" onclick="listPdf()">Customer list PDF</button></div>
+    </div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Type</th><th>Citizen</th><th>Location</th><th>Contact</th><th>Rental</th><th class="num">Monthly fee</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</div>
+
+<div class="modal" id="m-form"><div class="sheet">
+  <div class="sheet-h"><b id="m-title">Add customer</b><button onclick="MDT.modal('m-form',false)">×</button></div>
+  <div class="sheet-b">
+    <div class="grid g2">
+      <div><label class="f">Customer is a *</label><select id="f-type" onchange="syncForm()"><option>Company</option><option>Individual</option></select></div>
+      <div><label class="f" id="l-name">Company name *</label><input id="f-name"></div>
+      <div id="w-contact"><label class="f">Contact person</label><input id="f-contact"></div>
+      <div><label class="f">Phone</label><input id="f-phone" inputmode="tel"></div>
+      <div><label class="f">Email</label><input id="f-email" type="email"></div>
+      <div><label class="f">Address / location</label><input id="f-addr" placeholder="Street, suburb, building"></div>
+      <div><label class="f">Citizenship *</label><select id="f-cit" onchange="syncForm()"><option>Papua New Guinean</option><option>Foreigner</option></select></div>
+      <div id="w-country" class="hide"><label class="f">Country *</label><input id="f-country" list="dl-country" placeholder="Which country?"><datalist id="dl-country"></datalist></div>
+      <div id="w-prov"><label class="f">Province *</label><select id="f-prov"></select></div>
+      <div id="w-town"><label class="f">Closest town</label><input id="f-town" placeholder="e.g. Kokopo"></div>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    <div class="grid g2">
+      <div><label class="f">What they rent / service</label><input id="f-item" placeholder="e.g. Office space, internet, equipment"></div>
+      <div><label class="f">Monthly fee (Kina)</label><input id="f-fee" inputmode="decimal" placeholder="0.00"></div>
+      <div><label class="f">Rental starts (month)</label><input id="f-start" type="month"></div>
+      <div><label class="f">Rental ends (optional)</label><input id="f-end" type="month"></div>
+      <div><label class="f">Status</label><select id="f-status"><option>Active</option><option>Inactive</option></select></div>
+      <div><label class="f">Notes</label><input id="f-notes"></div>
+    </div>
+    <p class="hint" id="f-err" style="color:var(--red);margin:10px 0 0"></p>
+  </div>
+  <div class="sheet-f"><button class="btn danger needs-admin" id="f-del" onclick="delCust()">Delete</button><button class="btn ghost" onclick="MDT.modal('m-form',false)">Cancel</button><button class="btn teal needs-edit" onclick="saveCust()">Save customer</button></div>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let editId = null;
+$("dl-country").innerHTML = MDT.COUNTRIES.map(c => '<option value="'+c+'">').join("");
+$("f-prov").innerHTML = '<option value="">— choose —</option>' + MDT.PROVINCES.map(p => '<option>'+MDT.esc(p)+'</option>').join("");
+function syncForm(){
+  const co = $("f-type").value === "Company", fo = $("f-cit").value === "Foreigner";
+  $("l-name").textContent = co ? "Company name *" : "Full name *";
+  $("w-contact").classList.toggle("hide", !co);
+  $("w-country").classList.toggle("hide", !fo); $("w-prov").classList.toggle("hide", fo); $("w-town").classList.toggle("hide", fo);
+}
+function openForm(id){
+  if(!MDT.can("edit")) return;
+  editId = id || null; const c = id ? MDT.customer(id) : null; $("f-err").textContent = "";
+  $("m-title").textContent = c ? "Edit customer" : "Add customer"; $("f-del").style.display = c ? "" : "none";
+  const set = (k, v) => $(k).value = v == null ? "" : v;
+  set("f-type", c ? c.type : "Company"); set("f-name", c && c.name); set("f-contact", c && c.contact); set("f-phone", c && c.phone); set("f-email", c && c.email); set("f-addr", c && c.addr);
+  set("f-cit", c ? c.cit : "Papua New Guinean"); set("f-country", c && c.country); set("f-prov", c && c.province); set("f-town", c && c.town);
+  set("f-item", c && c.item); set("f-fee", c && c.fee); set("f-start", c ? c.start : MDT.thisMonth()); set("f-end", c && c.end); set("f-status", c ? c.status : "Active"); set("f-notes", c && c.notes);
+  syncForm(); MDT.modal("m-form", true);
+}
+function saveCust(){
+  const v = k => $(k).value.trim(), fo = v("f-cit") === "Foreigner";
+  if(!v("f-name")) return $("f-err").textContent = "Please enter the customer's name.";
+  if(fo && !v("f-country")) return $("f-err").textContent = "Please enter the country the foreigner is from.";
+  if(!fo && !v("f-prov")) return $("f-err").textContent = "Please choose the province.";
+  const old = editId ? MDT.customer(editId) : null, id = editId || MDT.uid();
+  const rec = Object.assign({}, old || {}, { id:id, type:v("f-type"), name:v("f-name"), contact: v("f-type") === "Company" ? v("f-contact") : "", phone:v("f-phone"), email:v("f-email"), addr:v("f-addr"),
+    cit:v("f-cit"), country: fo ? v("f-country") : "", province: fo ? "" : v("f-prov"), town: fo ? "" : v("f-town"),
+    item:v("f-item"), fee:MDT.num(v("f-fee")), start:v("f-start"), end:v("f-end"), status:v("f-status"), notes:v("f-notes"), created: (old && old.created) || MDT.today() });
+  if(!MDT.put("C-" + id, rec)) return $("f-err").textContent = "Could not save.";
+  MDT.modal("m-form", false); MDT.toast("Customer saved"); render();
+}
+function delCust(){
+  if(!MDT.can("admin") || !editId) return; const c = MDT.customer(editId);
+  if(!confirm("Delete " + c.name + "? Their past payment records stay in the database but the customer will no longer be listed.")) return;
+  MDT.del("C-" + editId); MDT.modal("m-form", false); render();
+}
+function filtered(){
+  const q = $("q").value.toLowerCase().trim(), t = $("fType").value, ci = $("fCit").value, s = $("fSt").value;
+  return MDT.customers().filter(c => (!t || c.type === t) && (!ci || c.cit === ci) && (!s || c.status === s) &&
+    (!q || [c.name, c.contact, c.phone, c.email, c.addr, c.province, c.town, c.country, c.item].join(" ").toLowerCase().indexOf(q) >= 0));
+}
+function render(){
+  const all = MDT.customers(), act = all.filter(c => c.status !== "Inactive");
+  const fee = act.reduce((s,c) => s + MDT.num(c.fee), 0);
+  $("tiles").innerHTML = [["Customers", all.length, ""],["Active", act.length, "green"],["Companies / Individuals", all.filter(c=>c.type==="Company").length + " / " + all.filter(c=>c.type!=="Company").length, ""],
+    ["PNG / Foreigners", all.filter(c=>c.cit!=="Foreigner").length + " / " + all.filter(c=>c.cit==="Foreigner").length, "amber"],["Monthly rental income", MDT.money(fee), "green"]]
+    .map(t => '<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+MDT.esc(t[1])+'</b></div>').join("");
+  const rows = filtered();
+  $("rows").innerHTML = rows.length ? rows.map(c => '<tr><td><b>'+MDT.esc(c.name)+'</b>'+(c.contact?'<div class="hint">Contact: '+MDT.esc(c.contact)+'</div>':'')+'</td>'
+    + '<td><span class="pill p-blue">'+MDT.esc(c.type)+'</span></td><td>'+(c.cit==="Foreigner"?'<span class="pill p-amber">Foreigner</span>':'<span class="pill p-green">PNG</span>')+'</td>'
+    + '<td>'+MDT.esc(c.addr)+'<div class="hint">'+MDT.esc(MDT.where(c))+(c.cit!=="Foreigner"&&c.province?'':'')+'</div></td>'
+    + '<td>'+MDT.esc(c.phone)+'<div class="hint">'+MDT.esc(c.email)+'</div></td><td>'+MDT.esc(c.item)+'</td><td class="num">'+MDT.money(c.fee)+'</td>'
+    + '<td><span class="pill '+(c.status==="Inactive"?'p-grey':'p-green')+'">'+MDT.esc(c.status||"Active")+'</span></td>'
+    + '<td class="num"><button class="btn ghost sm needs-edit" onclick="openForm(\''+c.id+'\')">Edit</button> <a class="btn ghost sm" href="payments.html?c='+c.id+'">Payments</a></td></tr>').join("")
+    : '<tr><td colspan="9" class="empty">No customers yet. Press “+ Add customer”.</td></tr>';
+}
+function listPdf(){
+  if(!MDT.pdfOK()) return alert("The PDF tool did not load. Connect to the internet once, then try again.");
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation:"landscape", unit:"mm", format:"a4" }), rows = filtered();
+  const y = MDT.pdfHeader(doc, "CUSTOMER REGISTER", MDT.fmtDate(MDT.today()) + "  |  " + rows.length + " customers");
+  doc.autoTable({ startY:y, head:[["#","Customer","Type","Citizen","Country / Province","Closest town","Address","Phone","Email","Rental","Fee (K)","Status"]],
+    body: rows.map((c,i) => [i+1, c.name + (c.contact ? "\nContact: " + c.contact : ""), c.type, c.cit === "Foreigner" ? "Foreigner" : "PNG", c.cit === "Foreigner" ? c.country : c.province, c.town || "", c.addr || "", c.phone || "", c.email || "", c.item || "", MDT.r2(c.fee).toFixed(2), c.status || "Active"]),
+    styles:{ fontSize:8, cellPadding:1.8, overflow:"linebreak" }, headStyles:{ fillColor:MDT.NAVY, textColor:255 }, alternateRowStyles:{ fillColor:[246,249,252] }, rowPageBreak:"avoid", margin:{ left:10, right:10, bottom:18 },
+    columnStyles:{ 10:{ halign:"right" } } });
+  MDT.pdfSave(doc, MDT.fileDate() + " Customer Register.pdf");
+}
+["q","fType","fCit","fSt"].forEach(k => $(k).addEventListener("input", render));
+window.mdtAfterSync = render;
+document.addEventListener("DOMContentLoaded", render);
+</script></body></html>

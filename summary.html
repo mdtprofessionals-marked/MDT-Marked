@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monthly Summary</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+</head><body data-page="summary.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" data-t="app:summary">Monthly Summary</h1>
+  <p class="sub">All rental payments for each month and for the whole year. Co-workers and above can tap a month to see every customer in detail.</p>
+  <div class="card"><div class="row sp"><div class="row"><label class="f" style="margin:0">Year</label><select id="year" style="width:110px"></select></div>
+    <button class="btn teal" onclick="yearPdf()">Year report PDF</button></div></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card"><h2>Collected against due, by month</h2><div style="position:relative;height:300px"><canvas id="chart"></canvas></div><p class="hint" id="nochart"></p></div>
+  <div class="card"><h2>Month by month</h2>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Month</th><th class="num">Customers</th><th class="num">Paid in full</th><th class="num">Due</th><th class="num">Collected</th><th class="num">Outstanding</th><th class="num">%</th></tr></thead><tbody id="months"></tbody><tfoot id="mfoot"></tfoot></table></div></div>
+  <div class="card"><h2>Each customer for the year</h2><div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Type</th><th>Citizen</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead><tbody id="custs"></tbody><tfoot id="cfoot"></tfoot></table></div></div>
+  <div class="card"><h2>Where the money comes from (year)</h2><div class="grid g2"><div class="scroll"><table class="tbl"><thead><tr><th>Group</th><th class="num">Customers</th><th class="num">Collected</th></tr></thead><tbody id="grp"></tbody></table></div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Province / country</th><th class="num">Customers</th><th class="num">Collected</th></tr></thead><tbody id="geo"></tbody></table></div></div></div>
+</div>
+
+<div class="modal" id="m-det"><div class="sheet" style="max-width:980px">
+  <div class="sheet-h"><b id="d-title"></b><button onclick="MDT.modal('m-det',false)">×</button></div>
+  <div class="sheet-b"><div class="tiles" id="d-tiles"></div><div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Type / citizen</th><th>Location</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Payments received</th></tr></thead><tbody id="d-rows"></tbody><tfoot id="d-foot"></tfoot></table></div></div>
+  <div class="sheet-f"><a class="btn ghost" id="d-go" href="payments.html">Open in Payments</a><button class="btn teal" onclick="monthPdf(dMonth)">Month PDF</button><button class="btn ghost" onclick="MDT.modal('m-det',false)">Close</button></div>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const CAN = MDT.can("edit");
+let chart = null, dMonth = null, Y = null;
+function years(){ const set = {}; set[new Date().getFullYear()] = 1;
+  Object.keys(MDT.load().records).forEach(k => { const m = k.match(/^P-(\d{4})-/); if(m) set[m[1]] = 1; });
+  MDT.customers().forEach(c => { if(c.start) set[String(c.start).slice(0,4)] = 1; });
+  return Object.keys(set).sort(); }
+function fillYears(){ const ys = years(), keep = $("year").value || String(new Date().getFullYear());
+  $("year").innerHTML = ys.map(y => '<option'+(y===keep?' selected':'')+'>'+y+'</option>').join(""); }
+/* all numbers for the chosen year, worked out once */
+function compute(y){
+  const months = [], cust = {};
+  for(let i = 0; i < 12; i++){ const ym = y + "-" + String(i+1).padStart(2,"0"), rows = MDT.monthRows(ym);
+    const due = rows.reduce((s,r)=>s+r.due,0), paid = rows.reduce((s,r)=>s+r.paid,0);
+    months.push({ i:i, ym:ym, rows:rows, due:due, paid:paid, bal:MDT.r2(due-paid), full:rows.filter(r=>r.status==="Paid").length });
+    rows.forEach(r => { const o = cust[r.c.id] || (cust[r.c.id] = { c:r.c, due:0, paid:0 }); o.due += r.due; o.paid += r.paid; }); }
+  const T = { due:months.reduce((s,m)=>s+m.due,0), paid:months.reduce((s,m)=>s+m.paid,0) }; T.bal = MDT.r2(T.due - T.paid);
+  return { months:months, cust:Object.values(cust).sort((a,b)=>a.c.name.localeCompare(b.c.name)), T:T };
+}
+function pct(a,b){ return b > 0 ? Math.round(a / b * 100) + "%" : "—"; }
+function groups(D){
+  const g = {}, geo = {};
+  const add = (o, k, c, paid) => { const x = o[k] || (o[k] = { n:0, paid:0 }); x.n++; x.paid += paid; };
+  D.cust.forEach(o => { add(g, o.c.cit === "Foreigner" ? "Foreigners" : "Papua New Guineans", o.c, o.paid); add(g, o.c.type === "Company" ? "Companies" : "Individuals", o.c, o.paid);
+    add(geo, o.c.cit === "Foreigner" ? "🌍 " + (o.c.country || "Foreigner") : (o.c.province || "—"), o.c, o.paid); });
+  return { g:g, geo:geo };
+}
+function render(){
+  Y = $("year").value; const D = compute(Y), T = D.T, G = groups(D);
+  const active = MDT.customers().filter(c => c.status !== "Inactive").length;
+  $("tiles").innerHTML = [["Collected in "+Y, MDT.money(T.paid),"green"],["Total due", MDT.money(T.due),""],["Outstanding", MDT.money(T.bal), T.bal>0.004?"red":"green"],["Collection rate", pct(T.paid,T.due),"amber"],["Active customers", active,""]]
+    .map(t=>'<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>').join("");
+  $("months").innerHTML = D.months.map(m => '<tr'+(CAN?' class="click" onclick="openMonth('+m.i+')"':'')+'><td><b>'+MDT.MONTHS[m.i]+'</b></td><td class="num">'+m.rows.length+'</td><td class="num">'+m.full+'</td><td class="num">'+MDT.money(m.due)+'</td><td class="num">'+MDT.money(m.paid)+'</td>'
+    + '<td class="num" style="'+(m.bal>0.004?'color:var(--red);font-weight:700':'')+'">'+MDT.money(m.bal)+'</td><td class="num">'+pct(m.paid,m.due)+'</td></tr>').join("");
+  $("mfoot").innerHTML = '<tr><td>YEAR TOTAL</td><td></td><td></td><td class="num">'+MDT.money(T.due)+'</td><td class="num">'+MDT.money(T.paid)+'</td><td class="num">'+MDT.money(T.bal)+'</td><td class="num">'+pct(T.paid,T.due)+'</td></tr>';
+  $("custs").innerHTML = D.cust.length ? D.cust.map(o => '<tr><td><b>'+MDT.esc(o.c.name)+'</b></td><td>'+MDT.esc(o.c.type)+'</td><td>'+(o.c.cit==="Foreigner"?"Foreigner":"PNG")+'</td><td class="num">'+MDT.money(o.due)+'</td><td class="num">'+MDT.money(o.paid)+'</td><td class="num">'+MDT.money(o.due-o.paid)+'</td></tr>').join("") : '<tr><td colspan="6" class="empty">No customers billed in '+Y+'.</td></tr>';
+  $("cfoot").innerHTML = '<tr><td colspan="3">TOTAL</td><td class="num">'+MDT.money(T.due)+'</td><td class="num">'+MDT.money(T.paid)+'</td><td class="num">'+MDT.money(T.bal)+'</td></tr>';
+  const tb = (o) => Object.keys(o).sort((a,b)=>o[b].paid-o[a].paid).map(k => '<tr><td>'+MDT.esc(k)+'</td><td class="num">'+o[k].n+'</td><td class="num">'+MDT.money(o[k].paid)+'</td></tr>').join("") || '<tr><td colspan="3" class="empty">—</td></tr>';
+  $("grp").innerHTML = tb(G.g); $("geo").innerHTML = tb(G.geo);
+  drawChart(D);
+}
+function drawChart(D){
+  if(typeof Chart === "undefined"){ $("chart").parentNode.style.height = "auto"; $("nochart").textContent = "The chart could not load (no internet the first time). The tables below still work."; return; }
+  $("nochart").textContent = ""; if(chart) chart.destroy();
+  chart = new Chart($("chart"), { type:"bar", data:{ labels:MDT.MONTHS.map((m,i)=>MDT.mon(i)), datasets:[
+      { label:"Due", data:D.months.map(m=>MDT.r2(m.due)), backgroundColor:"#c5d3e6" }, { label:"Collected", data:D.months.map(m=>MDT.r2(m.paid)), backgroundColor:"#13a3b4" } ] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false, plugins:{ legend:{ position:"bottom" } }, scales:{ y:{ beginAtZero:true, ticks:{ callback:v=>"K "+Number(v).toLocaleString() } } } } });
+}
+function openMonth(i){
+  dMonth = i; const D = compute(Y), m = D.months[i];
+  $("d-title").textContent = MDT.MONTHS[i] + " " + Y + " — rental payments"; $("d-go").href = "payments.html?m=" + m.ym;
+  $("d-tiles").innerHTML = [["Due",MDT.money(m.due),""],["Collected",MDT.money(m.paid),"green"],["Outstanding",MDT.money(m.bal),m.bal>0.004?"red":"green"],["Paid in full",m.full+" of "+m.rows.length,"amber"]].map(t=>'<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>').join("");
+  const sp = {Paid:"p-green",Unpaid:"p-red","Part paid":"p-amber"};
+  $("d-rows").innerHTML = m.rows.length ? m.rows.map(r => '<tr><td><b>'+MDT.esc(r.c.name)+'</b><div class="hint">'+MDT.esc(r.c.phone)+'</div></td><td>'+MDT.esc(r.c.type)+'<div class="hint">'+(r.c.cit==="Foreigner"?"Foreigner":"Papua New Guinean")+'</div></td><td>'+MDT.esc(MDT.where(r.c))+'<div class="hint">'+MDT.esc(r.c.addr)+'</div></td>'
+    + '<td class="num">'+MDT.money(r.due)+'</td><td class="num">'+MDT.money(r.paid)+'</td><td class="num">'+MDT.money(r.bal)+'</td><td><span class="pill '+(sp[r.status]||"p-grey")+'">'+r.status+'</span></td>'
+    + '<td>'+((r.rec&&r.rec.payments)||[]).map(p=>MDT.fmtDate(p.date)+' · '+MDT.esc(p.method)+' · '+MDT.moneyP(p.amount)+(p.ref?' · '+MDT.esc(p.ref):'')).join("<br>")+'</td></tr>').join("") : '<tr><td colspan="8" class="empty">No customers were billed this month.</td></tr>';
+  $("d-foot").innerHTML = '<tr><td colspan="3">TOTAL</td><td class="num">'+MDT.money(m.due)+'</td><td class="num">'+MDT.money(m.paid)+'</td><td class="num">'+MDT.money(m.bal)+'</td><td colspan="2"></td></tr>';
+  MDT.modal("m-det", true);
+}
+const STY = { styles:{ fontSize:8.5, cellPadding:1.8 }, headStyles:{ fillColor:MDT.NAVY, textColor:255 }, footStyles:{ fillColor:[234,240,247], textColor:MDT.NAVY, fontStyle:"bold" }, alternateRowStyles:{ fillColor:[246,249,252] }, rowPageBreak:"avoid", margin:{ left:14, right:14, bottom:18 } };
+function needPdf(){ if(!MDT.pdfOK()){ alert("The PDF tool did not load. Connect to the internet once, then try again."); return true; } return false; }
+function monthPdf(i){
+  if(needPdf()) return; const D = compute(Y), m = D.months[i], { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" });
+  let y = MDT.pdfHeader(doc, MDT.t("pdf:month"), MDT.MONTHS[i] + " " + Y);
+  doc.setFontSize(10); doc.text("Due " + MDT.moneyP(m.due) + "     Collected " + MDT.moneyP(m.paid) + "     Outstanding " + MDT.moneyP(m.bal) + "     Paid in full " + m.full + " of " + m.rows.length, 14, y); y += 4;
+  doc.autoTable(Object.assign({}, STY, { startY:y, head:[["#","Customer","Type / citizen","Location","Due","Paid","Balance","Payments received"]],
+    body:m.rows.map((r,k)=>[k+1, r.c.name, r.c.type + "\n" + (r.c.cit==="Foreigner"?"Foreigner":"PNG"), MDT.where(r.c), r.due.toFixed(2), r.paid.toFixed(2), r.bal.toFixed(2), ((r.rec&&r.rec.payments)||[]).map(p=>MDT.fmtDate(p.date)+" "+p.method+" K"+MDT.r2(p.amount).toFixed(2)).join("\n") || r.status]),
+    foot:[["","TOTAL","","",m.due.toFixed(2),m.paid.toFixed(2),m.bal.toFixed(2),""]], columnStyles:{ 4:{halign:"right"},5:{halign:"right"},6:{halign:"right"} } }));
+  MDT.pdfSave(doc, MDT.fileDate() + " Monthly Rental Statement " + MDT.MONTHS[i] + " " + Y + ".pdf");
+}
+function yearPdf(){
+  if(needPdf()) return; const D = compute(Y), T = D.T, G = groups(D), { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" });
+  let y = MDT.pdfHeader(doc, MDT.t("pdf:summary"), "Year " + Y);
+  const tiles = [["COLLECTED", MDT.moneyP(T.paid)],["DUE", MDT.moneyP(T.due)],["OUTSTANDING", MDT.moneyP(T.bal)],["COLLECTION RATE", pct(T.paid,T.due)]], w = (210-28-9)/4;
+  tiles.forEach((t,k) => { const x = 14 + k*(w+3); doc.setFillColor(234,240,247); doc.roundedRect(x, y, w, 16, 1.5, 1.5, "F"); doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(100,116,139); doc.text(t[0], x+3, y+5.5);
+    doc.setFont("helvetica","bold"); doc.setFontSize(11.5); doc.setTextColor(11,37,69); doc.text(t[1], x+3, y+12.5); });
+  doc.setTextColor(27,42,58); y += 22;
+  try{ if(chart){ const img = $("chart").toDataURL("image/png"), ch = 62; y = MDT.pdfEnsure(doc, y, ch + 4); doc.addImage(img, "PNG", 14, y, 182, ch); y += ch + 5; } }catch(e){}
+  y = MDT.pdfEnsure(doc, y, 40); doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.text("Month by month", 14, y); y += 2;
+  doc.autoTable(Object.assign({}, STY, { startY:y+1, head:[["Month","Customers","Paid in full","Due (K)","Collected (K)","Outstanding (K)","%"]],
+    body:D.months.map(m=>[MDT.MONTHS[m.i], m.rows.length, m.full, m.due.toFixed(2), m.paid.toFixed(2), m.bal.toFixed(2), pct(m.paid,m.due)]),
+    foot:[["YEAR TOTAL","","",T.due.toFixed(2),T.paid.toFixed(2),T.bal.toFixed(2),pct(T.paid,T.due)]], columnStyles:{ 1:{halign:"right"},2:{halign:"right"},3:{halign:"right"},4:{halign:"right"},5:{halign:"right"},6:{halign:"right"} } }));
+  y = doc.lastAutoTable.finalY + 8; y = MDT.pdfEnsure(doc, y, 40); doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.text("Each customer for the year", 14, y);
+  doc.autoTable(Object.assign({}, STY, { startY:y+3, head:[["#","Customer","Type","Citizen","Due (K)","Paid (K)","Balance (K)"]],
+    body:D.cust.map((o,k)=>[k+1,o.c.name,o.c.type,o.c.cit==="Foreigner"?"Foreigner":"PNG",o.due.toFixed(2),o.paid.toFixed(2),MDT.r2(o.due-o.paid).toFixed(2)]),
+    foot:[["","TOTAL","","",T.due.toFixed(2),T.paid.toFixed(2),T.bal.toFixed(2)]], columnStyles:{ 4:{halign:"right"},5:{halign:"right"},6:{halign:"right"} } }));
+  y = doc.lastAutoTable.finalY + 8; y = MDT.pdfEnsure(doc, y, 50); doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.text("Where the money comes from", 14, y);
+  const rows = o => Object.keys(o).sort((a,b)=>o[b].paid-o[a].paid).map(k=>[k.replace("🌍 ",""), o[k].n, o[k].paid.toFixed(2)]);
+  doc.autoTable(Object.assign({}, STY, { startY:y+3, head:[["Group","Customers","Collected (K)"]], body:rows(G.g).concat(rows(G.geo)), columnStyles:{ 1:{halign:"right"},2:{halign:"right"} } }));
+  MDT.pdfSave(doc, MDT.fileDate() + " Rental Payments Summary " + Y + ".pdf");
+}
+$("year").addEventListener("change", render);
+window.mdtAfterSync = () => { fillYears(); render(); };
+document.addEventListener("DOMContentLoaded", () => { fillYears(); render(); });
+</script></body></html>

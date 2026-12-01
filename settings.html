@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+</head><body data-page="settings.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt">Settings</h1>
+  <p class="sub">Company details used on every PDF, cloud connection, and backups.</p>
+
+  <div class="card"><h2>Cloud sync</h2>
+    <p class="hint" style="margin-top:0">Connect once on each device. After that, customers, payments and quotations are shared between all your phones and computers.</p>
+    <div class="grid g2"><div><label class="f">Web app URL</label><input id="s-url" placeholder="https://script.google.com/macros/s/…/exec"></div>
+      <div><label class="f">Passphrase</label><input id="s-key" type="password" autocomplete="off"></div></div>
+    <div class="row" style="margin-top:10px"><button class="btn teal" onclick="connect()">Connect &amp; sync now</button><button class="btn ghost" onclick="syncNow()">Sync now</button><button class="btn danger" onclick="disc()">Disconnect</button></div>
+    <p class="hint" style="margin:10px 0 0">Status: <b class="sync-status"></b></p></div>
+
+  <div class="card needs-admin"><h2>Company profile</h2>
+    <div class="grid g2">
+      <div><label class="f">Company name</label><input id="p-name"></div>
+      <div><label class="f">Tagline (shown after the short name)</label><input id="p-tagline"></div>
+      <div><label class="f">Short name</label><input id="p-short"></div>
+      <div><label class="f">Tax / TIN number</label><input id="p-tin"></div>
+      <div><label class="f">Address</label><input id="p-address"></div>
+      <div><label class="f">Phone</label><input id="p-phone"></div>
+      <div><label class="f">Email</label><input id="p-email"></div>
+      <div><label class="f">Website</label><input id="p-website"></div>
+      <div><label class="f">GST rate (%)</label><input id="p-gst" inputmode="decimal"></div>
+      <div><label class="f">Quotation valid for (days)</label><input id="p-valid" inputmode="numeric"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><div class="mark" style="width:56px;height:56px;border:1px solid var(--line)" id="logo-prev">MDT</div>
+      <div><label class="f">Company logo (optional)</label><input type="file" id="p-logo" accept="image/*" onchange="pickLogo(this)"></div><button class="btn ghost sm" onclick="clearLogo()">Remove logo</button></div>
+    <h3 style="margin:18px 0 8px;font-size:14px;color:var(--navy)">Bank details (shown on quotations)</h3>
+    <div class="grid g2"><div><label class="f">Bank</label><input id="p-bankName"></div><div><label class="f">Account name</label><input id="p-bankAcName"></div>
+      <div><label class="f">Account number</label><input id="p-bankAcNo"></div><div><label class="f">Branch</label><input id="p-bankBranch"></div><div><label class="f">Swift / BSB</label><input id="p-bankSwift"></div></div>
+    <label class="f" style="margin-top:12px">Standard terms and conditions (start every new quotation)</label><textarea id="p-terms" style="min-height:120px"></textarea>
+    <div class="row" style="margin-top:12px"><button class="btn teal" onclick="saveProfile()">Save company profile</button><span class="hint" id="p-msg"></span></div></div>
+
+  <div class="card needs-admin"><h2>Backup and restore</h2>
+    <p class="hint" style="margin-top:0">A backup is one file with every customer, payment and quotation. Download one every month and keep it safe.</p>
+    <div class="row"><button class="btn" onclick="MDT.backup()">Download backup</button><label class="btn ghost" style="margin:0">Restore from file<input type="file" accept=".json,application/json" style="display:none" onchange="restore(this)"></label></div>
+    <p class="hint" id="b-msg" style="margin-top:8px"></p></div>
+
+  <div class="card needs-dev"><h2>Headings (Developer only)</h2>
+    <p class="hint" style="margin-top:0">Change the app names and the PDF headings. Leave a box empty to use the original wording. These changes are shared to all devices by cloud sync.</p>
+    <div class="grid g2" id="h-grid"></div>
+    <div class="row" style="margin-top:12px"><button class="btn teal" onclick="saveHeads()">Save headings</button><button class="btn ghost" onclick="resetHeads()">Reset all to original</button><span class="hint" id="h-msg"></span></div></div>
+</div>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ["name","tagline","short","tin","address","phone","email","website","gst","validDays","bankName","bankAcName","bankAcNo","bankBranch","bankSwift","terms"];
+const idOf = f => "p-" + (f === "validDays" ? "valid" : f);
+let logo = "";
+function fillSync(){ const c = MDT.syncCfg(); $("s-url").value = c ? c.url : ""; $("s-key").value = c ? c.key : ""; document.querySelectorAll(".sync-status").forEach(e => e.textContent = MDT.syncStatus()); }
+async function connect(){
+  const url = $("s-url").value.trim(), key = $("s-key").value.trim(); if(!/^https:\/\//.test(url) || !key) return alert("Please enter the web app URL (starts with https://) and the passphrase.");
+  MDT.setSyncCfg({ url:url, key:key }); document.querySelectorAll(".sync-status").forEach(e => e.textContent = "Connecting…");
+  try{ const r = await MDT.syncAll(); MDT.toast("Connected. Got " + r.got + ", sent " + r.sent); }catch(e){ MDT.setSyncCfg(null); document.querySelectorAll(".sync-status").forEach(x => x.textContent = "Could not connect: " + e.message); }
+  fillSync();
+}
+async function syncNow(){ if(!MDT.syncCfg()) return alert("Not connected yet."); document.querySelectorAll(".sync-status").forEach(e => e.textContent = "Syncing…");
+  try{ const r = await MDT.syncAll(); MDT.toast("Synced. Got " + r.got + ", sent " + r.sent); }catch(e){ document.querySelectorAll(".sync-status").forEach(x => x.textContent = "Sync failed: " + e.message); } }
+function disc(){ if(!confirm("Disconnect this device from the cloud? Records stay on this device.")) return; MDT.setSyncCfg(null); try{ localStorage.removeItem("mdt_sync_status"); }catch(e){} fillSync(); }
+function fillProfile(){ const S = MDT.settings(); FIELDS.forEach(f => { $(idOf(f)).value = S[f] == null ? "" : S[f]; }); logo = S.logo || ""; showLogo(); }
+function showLogo(){ $("logo-prev").innerHTML = logo ? '<img src="'+logo+'" alt="">' : "MDT"; }
+function pickLogo(inp){
+  const f = inp.files[0]; if(!f) return; const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => { const s = Math.min(1, 300 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); logo = c.toDataURL("image/png"); URL.revokeObjectURL(url); showLogo(); };
+  img.onerror = () => alert("That file is not a picture I can read."); img.src = url;
+}
+function clearLogo(){ logo = ""; $("p-logo").value = ""; showLogo(); }
+function saveProfile(){
+  const o = {}; FIELDS.forEach(f => { o[f] = $(idOf(f)).value.trim(); }); o.gst = MDT.num(o.gst); o.validDays = Math.max(1, Math.round(MDT.num(o.validDays)) || 30); o.logo = logo;
+  if(!o.name) return $("p-msg").textContent = "Company name cannot be empty.";
+  $("p-msg").textContent = MDT.put("S-company", Object.assign({}, MDT.get("S-company") || {}, o)) ? "Saved." : "Could not save."; MDT.header("settings.html");
+}
+async function restore(inp){
+  const f = inp.files[0]; if(!f) return; try{ const n = MDT.restore(await f.text()); $("b-msg").textContent = "Restored " + n + " records."; MDT.toast("Backup restored"); }catch(e){ $("b-msg").textContent = "That file could not be restored: " + e.message; } inp.value = "";
+}
+const HEAD_LABELS = { short:"Short name (top of every page)", "app:customers":"App name — customers", "app:payments":"App name — payments", "app:summary":"App name — monthly summary", "app:quotation":"App name — quotations", "pdf:summary":"PDF heading — year summary", "pdf:month":"PDF heading — month statement", "pdf:quote":"PDF heading — quotation" };
+function fillHeads(){ const m = (MDT.get("S-brand") || {}).map || {};
+  $("h-grid").innerHTML = Object.keys(HEAD_LABELS).map(k => { const orig = k === "short" ? "MDT" : MDT.TITLES[k];
+    return '<div><label class="f">'+HEAD_LABELS[k]+'</label><input data-k="'+k+'" value="'+MDT.esc(m[k] || "")+'" placeholder="'+MDT.esc(orig)+'"></div>'; }).join(""); }
+function saveHeads(){ const map = {}; document.querySelectorAll("#h-grid input").forEach(i => { if(i.value.trim()) map[i.dataset.k] = i.value.trim(); });
+  $("h-msg").textContent = MDT.put("S-brand", { map:map }) ? "Saved." : "Could not save."; MDT.header("settings.html"); }
+function resetHeads(){ if(!confirm("Put every heading back to the original?")) return; MDT.put("S-brand", { map:{} }); fillHeads(); MDT.header("settings.html"); }
+window.mdtAfterSync = () => { fillProfile(); fillHeads(); MDT.header("settings.html"); };
+document.addEventListener("DOMContentLoaded", () => { fillSync(); fillProfile(); fillHeads(); });
+</script></body></html>

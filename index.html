@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+<style>a.app{display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid var(--line);border-top:4px solid var(--teal);border-radius:10px;padding:16px;transition:.15s}a.app:hover{box-shadow:0 6px 18px rgba(11,37,69,.12);transform:translateY(-2px)}a.app h3{margin:0 0 4px;color:var(--navy);font-size:17px}a.app p{margin:0;color:var(--mute);font-size:13.5px}</style>
+</head><body data-page="index.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" id="welcome">Welcome</h1>
+  <p class="sub">Choose an app below.</p>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid g2" id="apps"></div>
+  <div class="card" style="margin-top:14px"><div class="row sp"><div><b>Cloud sync</b><div class="hint sync-status"></div></div><a class="btn ghost sm" href="settings.html">Cloud settings</a></div></div>
+</div>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+function render(){
+  const co = MDT.company(), ym = MDT.thisMonth(), rows = MDT.monthRows(ym), due = rows.reduce((s,r)=>s+r.due,0), paid = rows.reduce((s,r)=>s+r.paid,0);
+  $("welcome").textContent = co.short + " " + co.tagline;
+  $("tiles").innerHTML = [["Customers", MDT.customers().length, ""],[MDT.monthLabel(ym) + " collected", MDT.money(paid), "green"],["Outstanding this month", MDT.money(due-paid), due-paid>0.004?"red":"green"],["Quotations saved", MDT.list("Q-").length, "amber"]]
+    .map(t=>'<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>').join("");
+  const A = [["customers.html","app:customers","Companies and individuals: contact, location, citizenship, province or country, and the monthly fee."],
+    ["payments.html","app:payments","Record each month's rental payments and see who has paid, part paid or not paid."],
+    ["summary.html","app:summary","Totals for every month and the year. Tap a month for full details. Year report PDF."],
+    ["quotation.html","app:quotation","Make a professional quotation PDF for a customer, with GST, terms and bank details."]];
+  $("apps").innerHTML = A.map(a => '<a class="app" href="'+a[0]+'"><h3>'+MDT.esc(MDT.t(a[1]))+'</h3><p>'+a[2]+'</p></a>').join("");
+}
+window.mdtAfterSync = render; document.addEventListener("DOMContentLoaded", render);
+</script></body></html>

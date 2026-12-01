@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quotations</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+<style>.items td{padding:5px;vertical-align:top}.items input,.items textarea{padding:7px}.items textarea{min-height:44px}.tot{max-width:340px;margin-left:auto}.tot div{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}.tot .g{font-size:18px;font-weight:800;color:var(--navy);border-bottom:0;border-top:2px solid var(--navy);margin-top:4px}</style>
+</head><body data-page="quotation.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" data-t="app:quotation">Quotations</h1>
+  <p class="sub">Fill in the customer and the items, then press “Generate PDF”. Your company details come from Settings.</p>
+
+  <div class="card"><h2>Quotation details</h2><div class="grid g4">
+    <div><label class="f">Quotation no.</label><input id="q-no" readonly></div>
+    <div><label class="f">Date</label><input id="q-date" type="date"></div>
+    <div><label class="f">Valid until</label><input id="q-valid" type="date"></div>
+    <div><label class="f">Status</label><select id="q-status"><option>Draft</option><option>Sent</option><option>Accepted</option><option>Declined</option></select></div>
+    <div style="grid-column:1/-1"><label class="f">Subject / project</label><input id="q-subject" placeholder="e.g. Supply and installation of office network"></div>
+    <div><label class="f">Prepared by</label><input id="q-by" placeholder="Your name"></div>
+    <div><label class="f">Customer reference / PO no.</label><input id="q-ref"></div>
+  </div></div>
+
+  <div class="card"><h2>Customer</h2>
+    <div class="grid g3"><div><label class="f">Pick from Customer Register</label><select id="c-pick" onchange="pickCust()"></select></div></div>
+    <div class="grid g2" style="margin-top:10px">
+      <div><label class="f">Customer / company name *</label><input id="c-name"></div>
+      <div><label class="f">Attention (contact person)</label><input id="c-attn"></div>
+      <div><label class="f">Address</label><input id="c-addr"></div>
+      <div><label class="f">Phone</label><input id="c-phone"></div>
+      <div><label class="f">Email</label><input id="c-email"></div>
+    </div></div>
+
+  <div class="card"><h2>Items</h2>
+    <div class="scroll"><table class="tbl items"><thead><tr><th style="width:36px">#</th><th>Description</th><th style="width:80px">Qty</th><th style="width:100px">Unit</th><th style="width:120px">Unit price (K)</th><th style="width:120px" class="num">Amount</th><th style="width:44px"></th></tr></thead><tbody id="items"></tbody></table></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm needs-edit" onclick="addItem()">+ Add item</button></div>
+    <div class="grid g2" style="margin-top:14px">
+      <div>
+        <label class="f">Discount</label><div class="row"><select id="q-dt" style="width:90px" onchange="calc()"><option value="K">Kina</option><option value="%">%</option></select><input id="q-dv" inputmode="decimal" style="width:120px" oninput="calc()" placeholder="0"></div>
+        <label class="f" style="margin-top:10px">GST</label><div class="row"><label class="row" style="gap:6px"><input type="checkbox" id="q-gst" style="width:auto" onchange="calc()"> Add GST</label><input id="q-gr" inputmode="decimal" style="width:80px" oninput="calc()"> %</div>
+      </div>
+      <div class="tot" style="width:100%"><div><span>Subtotal</span><b id="t-sub"></b></div><div><span>Discount</span><b id="t-disc"></b></div><div><span>Total before GST</span><b id="t-net"></b></div><div><span id="t-gl">GST</span><b id="t-gst"></b></div><div class="g"><span>TOTAL (PGK)</span><b id="t-tot"></b></div></div>
+    </div></div>
+
+  <div class="card"><h2>Notes and terms</h2>
+    <label class="f">Notes to the customer (optional)</label><textarea id="q-notes"></textarea>
+    <label class="f" style="margin-top:10px">Terms and conditions</label><textarea id="q-terms" style="min-height:110px"></textarea>
+    <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" id="q-bank" style="width:auto" checked> Show bank details on the quotation</label></div>
+
+  <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveQ()">Save quotation</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newQ()">New quotation</button><span class="hint" id="msg"></span></div>
+
+  <div class="card"><h2>Saved quotations</h2><div class="scroll"><table class="tbl"><thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Subject</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="saved"></tbody></table></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let curKey = null, items = [];
+function addDays(d, n){ const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + n); return t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0"); }
+function nextNo(date){
+  const y = (date || MDT.today()).slice(0,4); let max = 0;
+  Object.keys(MDT.load().records).forEach(k => { const m = k.match(/^Q-(\d{4})-(\d+)$/); if(m && m[1] === y){ const p = MDT.get(k); max = Math.max(max, +m[2]); } });
+  const seq = String(max + 1).padStart(4, "0"); return { key:"Q-" + y + "-" + seq, no:MDT.company().short + "-Q-" + y + "-" + seq };
+}
+function fillPick(){
+  $("c-pick").innerHTML = '<option value="">— type details below, or choose a customer —</option>' + MDT.customers().map(c => '<option value="'+c.id+'">'+MDT.esc(c.name)+'</option>').join("");
+}
+function pickCust(){ const c = MDT.customer($("c-pick").value); if(!c) return;
+  $("c-name").value = c.name; $("c-attn").value = c.contact || ""; $("c-addr").value = [c.addr, MDT.where(c)].filter(Boolean).join(", "); $("c-phone").value = c.phone || ""; $("c-email").value = c.email || ""; }
+function readItems(){ items = [...document.querySelectorAll("#items tr")].map(tr => ({ desc:tr.querySelector(".i-d").value, qty:tr.querySelector(".i-q").value, unit:tr.querySelector(".i-u").value, price:tr.querySelector(".i-p").value })); }
+function drawItems(){
+  $("items").innerHTML = items.map((it,i) => '<tr><td>'+(i+1)+'</td><td><textarea class="i-d" oninput="calc()">'+MDT.esc(it.desc)+'</textarea></td><td><input class="i-q" inputmode="decimal" value="'+MDT.esc(it.qty)+'" oninput="calc()"></td>'
+    + '<td><input class="i-u" value="'+MDT.esc(it.unit)+'" placeholder="each"></td><td><input class="i-p" inputmode="decimal" value="'+MDT.esc(it.price)+'" oninput="calc()"></td><td class="num i-a"></td>'
+    + '<td><button class="btn danger sm needs-edit" onclick="rmItem('+i+')">✕</button></td></tr>').join(""); calc();
+}
+function addItem(){ readItems(); items.push({ desc:"", qty:"1", unit:"each", price:"" }); drawItems(); }
+function rmItem(i){ readItems(); items.splice(i,1); if(!items.length) items.push({ desc:"", qty:"1", unit:"each", price:"" }); drawItems(); }
+function totals(q){
+  const sub = MDT.r2(q.items.reduce((s,it) => s + MDT.num(it.qty) * MDT.num(it.price), 0));
+  let disc = q.discT === "%" ? sub * MDT.num(q.discV) / 100 : MDT.num(q.discV); disc = MDT.r2(Math.min(Math.max(disc,0), sub));
+  const net = MDT.r2(sub - disc), gst = q.gstOn ? MDT.r2(net * MDT.num(q.gstRate) / 100) : 0;
+  return { sub:sub, disc:disc, net:net, gst:gst, total:MDT.r2(net + gst) };
+}
+function readForm(){
+  readItems(); const v = id => $(id).value.trim();
+  return { no:$("q-no").value, date:v("q-date"), valid:v("q-valid"), status:v("q-status"), subject:v("q-subject"), by:v("q-by"), ref:v("q-ref"),
+    cust:{ id:$("c-pick").value, name:v("c-name"), attn:v("c-attn"), addr:v("c-addr"), phone:v("c-phone"), email:v("c-email") },
+    items:items.slice(), discT:$("q-dt").value, discV:v("q-dv"), gstOn:$("q-gst").checked, gstRate:v("q-gr"), notes:$("q-notes").value.trim(), terms:$("q-terms").value.trim(), bank:$("q-bank").checked };
+}
+function calc(){
+  const q = readForm(), T = totals(q);
+  document.querySelectorAll("#items tr").forEach((tr,i) => { tr.querySelector(".i-a").textContent = MDT.money(MDT.num(q.items[i].qty) * MDT.num(q.items[i].price)); });
+  $("t-sub").textContent = MDT.money(T.sub); $("t-disc").textContent = T.disc ? "− " + MDT.money(T.disc) : MDT.money(0); $("t-net").textContent = MDT.money(T.net);
+  $("t-gl").textContent = q.gstOn ? "GST (" + MDT.num(q.gstRate) + "%)" : "GST (not added)"; $("t-gst").textContent = MDT.money(T.gst); $("t-tot").textContent = MDT.money(T.total);
+}
+function fillForm(q, key){
+  curKey = key; const S = MDT.settings(), set = (id,v) => $(id).value = v == null ? "" : v;
+  set("q-no", q.no); set("q-date", q.date); set("q-valid", q.valid); set("q-status", q.status || "Draft"); set("q-subject", q.subject); set("q-by", q.by); set("q-ref", q.ref);
+  fillPick(); set("c-pick", q.cust && q.cust.id); const c = q.cust || {}; set("c-name", c.name); set("c-attn", c.attn); set("c-addr", c.addr); set("c-phone", c.phone); set("c-email", c.email);
+  items = (q.items && q.items.length) ? q.items.map(x => Object.assign({}, x)) : [{ desc:"", qty:"1", unit:"each", price:"" }];
+  set("q-dt", q.discT || "K"); set("q-dv", q.discV); $("q-gst").checked = q.gstOn !== false; set("q-gr", q.gstRate != null && q.gstRate !== "" ? q.gstRate : S.gst);
+  set("q-notes", q.notes); set("q-terms", q.terms != null ? q.terms : S.terms); $("q-bank").checked = q.bank !== false; drawItems();
+}
+function newQ(){
+  const S = MDT.settings(), date = MDT.today(), n = nextNo(date);
+  fillForm({ no:n.no, date:date, valid:addDays(date, +S.validDays || 30), status:"Draft", gstOn:true, gstRate:S.gst, terms:S.terms, bank:true, items:[] }, n.key);
+  $("msg").textContent = "";
+}
+function saveQ(){
+  const q = readForm(); if(!q.cust.name) return $("msg").textContent = "Please enter the customer's name first.";
+  if(!MDT.put(curKey, Object.assign(q, { total:totals(q).total }))) return $("msg").textContent = "Could not save.";
+  $("msg").textContent = "Saved " + q.no; MDT.toast("Quotation saved"); renderSaved();
+}
+function renderSaved(){
+  const list = MDT.list("Q-").sort((a,b) => String(b.no).localeCompare(String(a.no))), sp = { Draft:"p-grey", Sent:"p-blue", Accepted:"p-green", Declined:"p-red" };
+  $("saved").innerHTML = list.length ? list.map(q => { const k = "Q-" + q.no.split("-Q-")[1];
+    return '<tr><td><b>'+MDT.esc(q.no)+'</b></td><td>'+MDT.fmtDate(q.date)+'</td><td>'+MDT.esc(q.cust.name)+'</td><td>'+MDT.esc(q.subject)+'</td><td class="num">'+MDT.money(totals(q).total)+'</td><td><span class="pill '+(sp[q.status]||"p-grey")+'">'+MDT.esc(q.status||"Draft")+'</span></td>'
+    + '<td class="num"><button class="btn ghost sm" onclick="openQ(\''+k+'\')">Open</button> <button class="btn ghost sm" onclick="pdfKey(\''+k+'\')">PDF</button> <button class="btn ghost sm needs-edit" onclick="dupQ(\''+k+'\')">Copy</button> <button class="btn danger sm needs-admin" onclick="delQ(\''+k+'\')">✕</button></td></tr>'; }).join("")
+    : '<tr><td colspan="7" class="empty">No saved quotations yet.</td></tr>';
+}
+function openQ(k){ const q = MDT.get(k); if(q){ fillForm(q, k); window.scrollTo({ top:0, behavior:"smooth" }); $("msg").textContent = "Opened " + q.no; } }
+function dupQ(k){ const q = MDT.get(k); if(!q) return; const S = MDT.settings(), d = MDT.today(), n = nextNo(d);
+  fillForm(Object.assign({}, q, { no:n.no, date:d, valid:addDays(d, +S.validDays || 30), status:"Draft" }), n.key); window.scrollTo({ top:0, behavior:"smooth" }); $("msg").textContent = "Copied into new quotation " + n.no + " — press Save."; }
+function delQ(k){ if(!MDT.can("admin")) return; const q = MDT.get(k); if(q && confirm("Delete quotation " + q.no + "?")){ MDT.del(k); if(curKey === k) newQ(); renderSaved(); } }
+
+/* amount in words */
+function words(n){
+  const ones = ["","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"], tens = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
+  const b = x => x < 20 ? ones[x] : tens[Math.floor(x/10)] + (x%10 ? "-" + ones[x%10] : "");
+  const h = x => (x >= 100 ? ones[Math.floor(x/100)] + " hundred" + (x%100 ? " and " : "") : "") + (x%100 ? b(x%100) : "");
+  if(n === 0) return "zero"; let out = [], sc = ["", " thousand", " million", " billion"], i = 0;
+  while(n > 0){ const part = n % 1000; if(part) out.unshift(h(part) + sc[i]); n = Math.floor(n/1000); i++; }
+  return out.join(", ");
+}
+function amountWords(t){ const k = Math.floor(t + 1e-9), toea = Math.round((t - k) * 100), s = words(k) + " kina" + (toea ? " and " + words(toea) + " toea" : "");
+  return s.charAt(0).toUpperCase() + s.slice(1) + " only"; }
+
+function pdfKey(k){ const q = MDT.get(k); if(q) buildPdf(q); }
+function pdf(){ const q = readForm(); if(!q.cust.name) return $("msg").textContent = "Please enter the customer's name first."; buildPdf(q); }
+function buildPdf(q){
+  if(!MDT.pdfOK()) return alert("The PDF tool did not load. Connect to the internet once, then try again.");
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" }), S = MDT.company(), T = totals(q), W = 210, L = 14, R = 196;
+  let y = MDT.pdfHeader(doc, MDT.t("pdf:quote"), q.no);
+  // customer box (left) and details box (right)
+  const cl = [q.cust.name, q.cust.attn && ("Attn: " + q.cust.attn), q.cust.addr, q.cust.phone && ("Tel: " + q.cust.phone), q.cust.email].filter(Boolean);
+  doc.setFontSize(9.5); const wrapped = cl.reduce((a,t) => a.concat(doc.splitTextToSize(String(t), 84)), []);
+  const boxH = Math.max(34, 12 + wrapped.length * 4.6);
+  doc.setDrawColor(219,227,238); doc.setFillColor(246,249,252); doc.roundedRect(L, y, 92, boxH, 1.5, 1.5, "FD"); doc.roundedRect(108, y, R - 108, boxH, 1.5, 1.5, "FD");
+  doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(19,163,180); doc.text("QUOTATION FOR", L+4, y+6); doc.text("QUOTATION DETAILS", 112, y+6);
+  doc.setTextColor(27,42,58); doc.setFontSize(9.5);
+  wrapped.forEach((t,i) => { doc.setFont("helvetica", i === 0 ? "bold" : "normal"); doc.text(t, L+4, y + 12 + i*4.6); });
+  const meta = [["Quotation no.", q.no],["Date", MDT.fmtDate(q.date)],["Valid until", MDT.fmtDate(q.valid)],["Reference", q.ref || "—"],["Prepared by", q.by || "—"],["Currency", S.currency || "PGK"]];
+  meta.forEach((m,i) => { doc.setFont("helvetica","bold"); doc.text(m[0], 112, y + 12 + i*4.6); doc.setFont("helvetica","normal"); doc.text(doc.splitTextToSize(String(m[1]), 50)[0], 140, y + 12 + i*4.6); });
+  y += boxH + 6;
+  if(q.subject){ doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.setTextColor.apply(doc, MDT.NAVY); const sl = doc.splitTextToSize("Subject: " + q.subject, R - L); doc.text(sl, L, y); y += sl.length * 5 + 2; doc.setTextColor(27,42,58); }
+  const rows = q.items.filter(it => it.desc || MDT.num(it.price)).map((it,i) => [i+1, it.desc, String(MDT.num(it.qty)), it.unit || "", MDT.num(it.price).toFixed(2), MDT.r2(MDT.num(it.qty)*MDT.num(it.price)).toLocaleString("en-US",{minimumFractionDigits:2})]);
+  doc.autoTable({ startY:y, head:[["#","Description","Qty","Unit","Unit price (K)","Amount (K)"]], body:rows.length ? rows : [["","No items","","","",""]], styles:{ fontSize:9.5, cellPadding:2.6, valign:"top" },
+    headStyles:{ fillColor:MDT.NAVY, textColor:255 }, alternateRowStyles:{ fillColor:[246,249,252] }, rowPageBreak:"avoid", margin:{ left:L, right:W-R, bottom:18 },
+    columnStyles:{ 0:{cellWidth:10}, 2:{cellWidth:16, halign:"right"}, 3:{cellWidth:20}, 4:{cellWidth:30, halign:"right"}, 5:{cellWidth:32, halign:"right"} } });
+  y = doc.lastAutoTable.finalY + 6;
+  // totals block, kept together
+  const tl = [["Subtotal", MDT.moneyP(T.sub)]]; if(T.disc) tl.push(["Discount" + (q.discT === "%" ? " (" + MDT.num(q.discV) + "%)" : ""), "- " + MDT.moneyP(T.disc)]);
+  if(q.gstOn){ if(T.disc) tl.push(["Total before GST", MDT.moneyP(T.net)]); tl.push(["GST (" + MDT.num(q.gstRate) + "%)", MDT.moneyP(T.gst)]); }
+  y = MDT.pdfEnsure(doc, y, tl.length * 6 + 24);
+  doc.setFontSize(10); tl.forEach((t,i) => { doc.setFont("helvetica","normal"); doc.text(t[0], 128, y + i*6); doc.text(t[1], R, y + i*6, { align:"right" }); });
+  y += tl.length * 6 - 2; doc.setFillColor.apply(doc, MDT.NAVY); doc.rect(124, y, R - 124, 9, "F"); doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(11);
+  doc.text("TOTAL (" + (S.currency || "PGK") + ")", 128, y + 6.2); doc.text(MDT.moneyP(T.total), R - 3, y + 6.2, { align:"right" }); doc.setTextColor(27,42,58);
+  y += 15; doc.setFont("helvetica","italic"); doc.setFontSize(9); const wl = doc.splitTextToSize("Amount in words: " + amountWords(T.total), R - L); doc.text(wl, L, y); y += wl.length * 4.4 + 4;
+  const section = (title, text) => { doc.setFontSize(9.5); const lines = doc.splitTextToSize(text, R - L); y = MDT.pdfEnsure(doc, y, 6 + lines.length * 4.4 + 4);
+    doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text(title, L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.text(lines, L, y + 5.5); y += 6 + lines.length * 4.4 + 3; };
+  if(q.notes) section("Notes", q.notes);
+  if(q.terms) section("Terms and conditions", q.terms);
+  const bank = [["Bank", S.bankName],["Account name", S.bankAcName],["Account no.", S.bankAcNo],["Branch", S.bankBranch],["Swift / BSB", S.bankSwift]].filter(b => b[1]);
+  if(q.bank && bank.length){ y = MDT.pdfEnsure(doc, y, 8 + bank.length * 5); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Payment details", L, y); doc.setTextColor(27,42,58); doc.setFontSize(9.5);
+    bank.forEach((b,i) => { doc.setFont("helvetica","bold"); doc.text(b[0] + ":", L, y + 6 + i*5); doc.setFont("helvetica","normal"); doc.text(String(b[1]), L + 32, y + 6 + i*5); }); y += 8 + bank.length * 5 + 2; }
+  // acceptance and signatures, kept together
+  y = MDT.pdfEnsure(doc, y, 44);
+  doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Acceptance", L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(9);
+  const al = doc.splitTextToSize("To accept this quotation, please sign below and return a copy to " + S.name + ".", R - L); doc.text(al, L, y + 5.5); y += 6 + al.length * 4.2 + 12;
+  doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(116, y, R, y); doc.setFontSize(8.5);
+  doc.text("Prepared by: " + (q.by || "") + "  (" + S.name + ")", L, y + 4.5); doc.text("Accepted by (name, signature and date)", 116, y + 4.5);
+  MDT.pdfSave(doc, MDT.fileDate() + " Quotation " + q.no + " " + (q.cust.name || "") + ".pdf");
+}
+window.mdtAfterSync = () => { renderSaved(); fillPick(); };
+document.addEventListener("DOMContentLoaded", () => { newQ(); renderSaved(); });
+</script></body></html>
