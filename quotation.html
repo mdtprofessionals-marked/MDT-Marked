@@ -52,6 +52,12 @@
     <p class="hint">These start from Settings. Changing them here only changes this quotation.</p>
     <label class="row" style="gap:6px;margin-top:6px"><input type="checkbox" id="q-bank" style="width:auto" checked> Show account details on the quotation</label></div>
 
+  <div class="card"><h2>MDT signature</h2>
+    <p class="hint" style="margin-top:0">Sign with your finger (or mouse) in the box. It is printed on the PDF above your name. Only MDT signs.</p>
+    <div style="border:1px dashed var(--teal);border-radius:8px;background:#fff;width:100%;max-width:340px"><canvas id="sig" width="340" height="136" style="width:100%;height:auto;display:block;touch-action:none;border-radius:8px"></canvas></div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost sm" onclick="sigClear()">Clear signature</button><button class="btn ghost sm" onclick="sigSaveDefault()">Save as my default on this device</button><button class="btn ghost sm" onclick="sigUseDefault()">Use my saved signature</button></div>
+    <p class="hint" id="sig-msg" style="margin:6px 0 0"></p></div>
+
   <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveQ()">Save quotation</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newQ()">New quotation</button><span class="hint" id="msg"></span></div>
 
   <div class="card"><h2>Saved quotations</h2><div class="scroll"><table class="tbl"><thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Subject</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="saved"></tbody></table></div></div>
@@ -62,7 +68,18 @@
 <script src="mdt-core.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-let curKey = null, items = [];
+let curKey = null, items = [], sigData = "";
+const SIG = $("sig"), sctx = SIG.getContext("2d");
+sctx.lineWidth = 2.6; sctx.lineCap = "round"; sctx.lineJoin = "round"; sctx.strokeStyle = "#0b2545";
+let drawing = false, last = null;
+function sp(e){ const r = SIG.getBoundingClientRect(); return { x:(e.clientX - r.left) * SIG.width / r.width, y:(e.clientY - r.top) * SIG.height / r.height }; }
+SIG.addEventListener("pointerdown", e => { drawing = true; last = sp(e); try{ SIG.setPointerCapture(e.pointerId); }catch(x){} sctx.beginPath(); sctx.arc(last.x, last.y, 1.2, 0, 7); sctx.fillStyle = "#0b2545"; sctx.fill(); e.preventDefault(); });
+SIG.addEventListener("pointermove", e => { if(!drawing) return; const p = sp(e); sctx.beginPath(); sctx.moveTo(last.x, last.y); sctx.lineTo(p.x, p.y); sctx.stroke(); last = p; e.preventDefault(); });
+["pointerup","pointercancel","pointerleave"].forEach(ev => SIG.addEventListener(ev, () => { if(drawing){ drawing = false; sigData = SIG.toDataURL("image/png"); } }));
+function sigClear(){ sctx.clearRect(0, 0, SIG.width, SIG.height); sigData = ""; }
+function sigShow(d){ sigClear(); if(!d) return; const im = new Image(); im.onload = () => { sctx.drawImage(im, 0, 0, SIG.width, SIG.height); sigData = d; }; im.src = d; }
+function sigSaveDefault(){ if(!sigData) return $("sig-msg").textContent = "Sign in the box first."; try{ localStorage.setItem("mdt_sig_default", sigData); $("sig-msg").textContent = "Saved on this device."; }catch(e){ $("sig-msg").textContent = "Could not save."; } }
+function sigUseDefault(){ let d = null; try{ d = localStorage.getItem("mdt_sig_default"); }catch(e){} if(!d) return $("sig-msg").textContent = "No saved signature on this device yet."; sigShow(d); $("sig-msg").textContent = ""; }
 function addDays(d, n){ const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + n); return t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0"); }
 function nextNo(date){
   const y = (date || MDT.today()).slice(0,4); let max = 0;
@@ -93,7 +110,7 @@ function readForm(){
   return { no:$("q-no").value, date:v("q-date"), valid:v("q-valid"), status:v("q-status"), subject:v("q-subject"), by:v("q-by"), title:v("q-title"), ref:v("q-ref"),
     cust:{ id:$("c-pick").value, name:v("c-name"), attn:v("c-attn"), addr:v("c-addr"), phone:v("c-phone"), email:v("c-email") },
     items:items.slice(), discT:$("q-dt").value, discV:v("q-dv"), gstOn:$("q-gst").checked, gstRate:v("q-gr"), notes:$("q-notes").value.trim(), terms:$("q-terms").value.trim(), bank:$("q-bank").checked,
-    bankInfo:{ name:v("b-name"), ac:v("b-ac"), no:v("b-no"), br:v("b-br"), sw:v("b-sw") } };
+    sig:sigData, bankInfo:{ name:v("b-name"), ac:v("b-ac"), no:v("b-no"), br:v("b-br"), sw:v("b-sw") } };
 }
 function calc(){
   const q = readForm(), T = totals(q);
@@ -109,6 +126,7 @@ function fillForm(q, key){
   set("q-dt", q.discT || "K"); set("q-dv", q.discV); $("q-gst").checked = q.gstOn !== false; set("q-gr", q.gstRate != null && q.gstRate !== "" ? q.gstRate : S.gst);
   set("q-notes", q.notes); set("q-terms", q.terms != null ? q.terms : S.terms); $("q-bank").checked = q.bank !== false;
   const bi = q.bankInfo || { name:S.bankName, ac:S.bankAcName, no:S.bankAcNo, br:S.bankBranch, sw:S.bankSwift };
+  if(q.sig) sigShow(q.sig); else { sigClear(); try{ if(!q.no || !MDT.get(key)) { const d = localStorage.getItem("mdt_sig_default"); if(d) sigShow(d); } }catch(e){} }
   set("b-name", bi.name); set("b-ac", bi.ac); set("b-no", bi.no); set("b-br", bi.br); set("b-sw", bi.sw); drawItems();
 }
 function newQ(){
@@ -186,7 +204,7 @@ function buildPdf(q){
   // MDT signature block, kept together
   y = MDT.pdfEnsure(doc, y + 4, 40);
   doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("For and on behalf of " + S.name, L, y); doc.setTextColor(27,42,58);
-  y += 20; doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(L + 90, y, L + 130, y);
+  y += 20; if(q.sig){ try{ doc.addImage(q.sig, "PNG", L, y - 19, 47, 18.8); }catch(e){} } doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(L + 90, y, L + 130, y);
   doc.setFont("helvetica","bold"); doc.setFontSize(9.5); doc.text(q.by || "Authorised signatory", L, y + 5); doc.setFont("helvetica","normal"); doc.setFontSize(8.5);
   doc.text(q.title ? q.title : "Authorised signature", L, y + 9.5); doc.text("Date", L + 90, y + 5);
   MDT.pdfSave(doc, MDT.fileDate() + " Quotation " + q.no + " " + (q.cust.name || "") + ".pdf");
