@@ -17,6 +17,7 @@
     <div><label class="f">Status</label><select id="q-status"><option>Draft</option><option>Sent</option><option>Accepted</option><option>Declined</option></select></div>
     <div style="grid-column:1/-1"><label class="f">Subject / project</label><input id="q-subject" placeholder="e.g. Supply and installation of office network"></div>
     <div><label class="f">Prepared by</label><input id="q-by" placeholder="Your name"></div>
+    <div><label class="f">Position / title</label><input id="q-title" placeholder="e.g. Managing Director"></div>
     <div><label class="f">Customer reference / PO no.</label><input id="q-ref"></div>
   </div></div>
 
@@ -44,7 +45,12 @@
   <div class="card"><h2>Notes and terms</h2>
     <label class="f">Notes to the customer (optional)</label><textarea id="q-notes"></textarea>
     <label class="f" style="margin-top:10px">Terms and conditions</label><textarea id="q-terms" style="min-height:110px"></textarea>
-    <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" id="q-bank" style="width:auto" checked> Show bank details on the quotation</label></div>
+</div>
+  <div class="card"><h2>MDT account details (for payment)</h2>
+    <div class="grid g3"><div><label class="f">Bank name</label><input id="b-name"></div><div><label class="f">Account name</label><input id="b-ac"></div><div><label class="f">Account number</label><input id="b-no"></div>
+      <div><label class="f">Branch</label><input id="b-br"></div><div><label class="f">Swift / BSB</label><input id="b-sw"></div></div>
+    <p class="hint">These start from Settings. Changing them here only changes this quotation.</p>
+    <label class="row" style="gap:6px;margin-top:6px"><input type="checkbox" id="q-bank" style="width:auto" checked> Show account details on the quotation</label></div>
 
   <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveQ()">Save quotation</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newQ()">New quotation</button><span class="hint" id="msg"></span></div>
 
@@ -84,9 +90,10 @@ function totals(q){
 }
 function readForm(){
   readItems(); const v = id => $(id).value.trim();
-  return { no:$("q-no").value, date:v("q-date"), valid:v("q-valid"), status:v("q-status"), subject:v("q-subject"), by:v("q-by"), ref:v("q-ref"),
+  return { no:$("q-no").value, date:v("q-date"), valid:v("q-valid"), status:v("q-status"), subject:v("q-subject"), by:v("q-by"), title:v("q-title"), ref:v("q-ref"),
     cust:{ id:$("c-pick").value, name:v("c-name"), attn:v("c-attn"), addr:v("c-addr"), phone:v("c-phone"), email:v("c-email") },
-    items:items.slice(), discT:$("q-dt").value, discV:v("q-dv"), gstOn:$("q-gst").checked, gstRate:v("q-gr"), notes:$("q-notes").value.trim(), terms:$("q-terms").value.trim(), bank:$("q-bank").checked };
+    items:items.slice(), discT:$("q-dt").value, discV:v("q-dv"), gstOn:$("q-gst").checked, gstRate:v("q-gr"), notes:$("q-notes").value.trim(), terms:$("q-terms").value.trim(), bank:$("q-bank").checked,
+    bankInfo:{ name:v("b-name"), ac:v("b-ac"), no:v("b-no"), br:v("b-br"), sw:v("b-sw") } };
 }
 function calc(){
   const q = readForm(), T = totals(q);
@@ -96,11 +103,13 @@ function calc(){
 }
 function fillForm(q, key){
   curKey = key; const S = MDT.settings(), set = (id,v) => $(id).value = v == null ? "" : v;
-  set("q-no", q.no); set("q-date", q.date); set("q-valid", q.valid); set("q-status", q.status || "Draft"); set("q-subject", q.subject); set("q-by", q.by); set("q-ref", q.ref);
+  set("q-no", q.no); set("q-date", q.date); set("q-valid", q.valid); set("q-status", q.status || "Draft"); set("q-subject", q.subject); set("q-by", q.by); set("q-title", q.title); set("q-ref", q.ref);
   fillPick(); set("c-pick", q.cust && q.cust.id); const c = q.cust || {}; set("c-name", c.name); set("c-attn", c.attn); set("c-addr", c.addr); set("c-phone", c.phone); set("c-email", c.email);
   items = (q.items && q.items.length) ? q.items.map(x => Object.assign({}, x)) : [{ desc:"", qty:"1", unit:"each", price:"" }];
   set("q-dt", q.discT || "K"); set("q-dv", q.discV); $("q-gst").checked = q.gstOn !== false; set("q-gr", q.gstRate != null && q.gstRate !== "" ? q.gstRate : S.gst);
-  set("q-notes", q.notes); set("q-terms", q.terms != null ? q.terms : S.terms); $("q-bank").checked = q.bank !== false; drawItems();
+  set("q-notes", q.notes); set("q-terms", q.terms != null ? q.terms : S.terms); $("q-bank").checked = q.bank !== false;
+  const bi = q.bankInfo || { name:S.bankName, ac:S.bankAcName, no:S.bankAcNo, br:S.bankBranch, sw:S.bankSwift };
+  set("b-name", bi.name); set("b-ac", bi.ac); set("b-no", bi.no); set("b-br", bi.br); set("b-sw", bi.sw); drawItems();
 }
 function newQ(){
   const S = MDT.settings(), date = MDT.today(), n = nextNo(date);
@@ -171,15 +180,15 @@ function buildPdf(q){
     doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text(title, L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.text(lines, L, y + 5.5); y += 6 + lines.length * 4.4 + 3; };
   if(q.notes) section("Notes", q.notes);
   if(q.terms) section("Terms and conditions", q.terms);
-  const bank = [["Bank", S.bankName],["Account name", S.bankAcName],["Account no.", S.bankAcNo],["Branch", S.bankBranch],["Swift / BSB", S.bankSwift]].filter(b => b[1]);
+  const bi = q.bankInfo || {}, bank = [["Bank name", bi.name],["Account name", bi.ac],["Account number", bi.no],["Branch", bi.br],["Swift / BSB", bi.sw]].filter(b => b[1]);
   if(q.bank && bank.length){ y = MDT.pdfEnsure(doc, y, 8 + bank.length * 5); doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Payment details", L, y); doc.setTextColor(27,42,58); doc.setFontSize(9.5);
     bank.forEach((b,i) => { doc.setFont("helvetica","bold"); doc.text(b[0] + ":", L, y + 6 + i*5); doc.setFont("helvetica","normal"); doc.text(String(b[1]), L + 32, y + 6 + i*5); }); y += 8 + bank.length * 5 + 2; }
-  // acceptance and signatures, kept together
-  y = MDT.pdfEnsure(doc, y, 44);
-  doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("Acceptance", L, y); doc.setTextColor(27,42,58); doc.setFont("helvetica","normal"); doc.setFontSize(9);
-  const al = doc.splitTextToSize("To accept this quotation, please sign below and return a copy to " + S.name + ".", R - L); doc.text(al, L, y + 5.5); y += 6 + al.length * 4.2 + 12;
-  doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(116, y, R, y); doc.setFontSize(8.5);
-  doc.text("Prepared by: " + (q.by || "") + "  (" + S.name + ")", L, y + 4.5); doc.text("Accepted by (name, signature and date)", 116, y + 4.5);
+  // MDT signature block, kept together
+  y = MDT.pdfEnsure(doc, y + 4, 40);
+  doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor.apply(doc, MDT.NAVY); doc.text("For and on behalf of " + S.name, L, y); doc.setTextColor(27,42,58);
+  y += 20; doc.setDrawColor(100,116,139); doc.line(L, y, L + 70, y); doc.line(L + 90, y, L + 130, y);
+  doc.setFont("helvetica","bold"); doc.setFontSize(9.5); doc.text(q.by || "Authorised signatory", L, y + 5); doc.setFont("helvetica","normal"); doc.setFontSize(8.5);
+  doc.text(q.title ? q.title : "Authorised signature", L, y + 9.5); doc.text("Date", L + 90, y + 5);
   MDT.pdfSave(doc, MDT.fileDate() + " Quotation " + q.no + " " + (q.cust.name || "") + ".pdf");
 }
 window.mdtAfterSync = () => { renderSaved(); fillPick(); };
