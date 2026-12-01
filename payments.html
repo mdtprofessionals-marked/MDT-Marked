@@ -3,11 +3,14 @@
 <title>Rental Payments</title>
 <script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
 <link rel="stylesheet" href="mdt.css">
+<style>select.st{width:auto;min-width:112px;padding:5px 26px 5px 10px;font-weight:700;font-size:13px;border-radius:14px;border-width:2px}
+select.st-Paid{background:#dff3e7;color:var(--green);border-color:#9fd6b5}select.st-Unpaid{background:#fbe3e1;color:var(--red);border-color:#efb1ac}select.st-Part{background:#fbefd5;color:#8a5a0c;border-color:#e6c88a}
+@media(max-width:640px){.hm{display:none}.tbl th,.tbl td{padding:8px 5px}select.st{min-width:92px;padding:5px 22px 5px 8px;font-size:12.5px}.card{padding:10px}}</style>
 </head><body data-page="payments.html">
 <div id="mdt-header"></div>
 <div class="wrap">
   <h1 class="pt" data-t="app:payments">Rental Payments</h1>
-  <p class="sub">Choose a month. Every active customer is listed with the fee due. Press “Record payment” when money comes in. Part payments are fine.</p>
+  <p class="sub">Choose a month. Every active customer is listed with the fee due. Use the Status box to mark a customer Paid and a receipt is made for you. Press “More” for part payments and the full list.</p>
   <div class="card">
     <div class="row sp">
       <div class="row"><button class="btn ghost sm" onclick="step(-1)">‹ Prev</button><input id="month" type="month" style="width:170px"><button class="btn ghost sm" onclick="step(1)">Next ›</button>
@@ -16,9 +19,20 @@
     </div>
   </div>
   <div class="tiles" id="tiles"></div>
-  <div class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Rental</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th>Last paid</th><th></th></tr></thead>
+  <div class="card"><div class="scroll"><table class="tbl"><thead><tr><th>Customer</th><th class="hm">Rental</th><th class="num hm">Due</th><th class="num hm">Paid</th><th class="num">Balance</th><th>Status</th><th class="hm">Last paid</th><th></th></tr></thead>
     <tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div></div>
 </div>
+
+<div class="modal" id="m-quick"><div class="sheet" style="max-width:460px">
+  <div class="sheet-h"><b id="q-title">Mark as paid</b><button onclick="quickCancel()">×</button></div>
+  <div class="sheet-b"><div class="grid g2">
+    <div><label class="f">Date received</label><input id="q-date" type="date"></div>
+    <div><label class="f">Amount received (K)</label><input id="q-amt" inputmode="decimal"></div>
+    <div><label class="f">Method</label><select id="q-meth"><option>Cash</option><option>Bank transfer</option><option>EFTPOS</option><option>Cheque</option><option>Mobile money</option><option>Other</option></select></div>
+    <div><label class="f">Reference / receipt no.</label><input id="q-ref"></div></div>
+    <p class="hint" id="q-err" style="color:var(--red);margin:8px 0 0"></p></div>
+  <div class="sheet-f"><button class="btn ghost" onclick="quickCancel()">Cancel</button><button class="btn teal" onclick="quickPaid()">Mark as paid &amp; make receipt</button></div>
+</div></div>
 
 <div class="modal" id="m-pay"><div class="sheet">
   <div class="sheet-h"><b id="p-title">Payment</b><button onclick="MDT.modal('m-pay',false)">×</button></div>
@@ -55,6 +69,35 @@ $("month").value = /^\d{4}-\d{2}$/.test(qs.get("m")||"") ? qs.get("m") : MDT.thi
 if(qs.get("c")){ const c = MDT.customer(qs.get("c")); if(c) $("q").value = c.name; }
 function ym(){ return $("month").value || MDT.thisMonth(); }
 function step(d){ const p = ym().split("-"); const dt = new Date(+p[0], +p[1]-1+d, 1); $("month").value = dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0"); render(); }
+function stCell(r){
+  if(!MDT.can("edit")) return stPill(r.status);
+  const cls = r.status === "Paid" ? "Paid" : (r.status === "Part paid" ? "Part" : "Unpaid");
+  return '<select class="st st-'+cls+'" onchange="setStatus(\''+r.c.id+'\', this)"><option value="Unpaid"'+(cls==="Unpaid"?' selected':'')+'>Unpaid</option>'
+    + (cls === "Part" ? '<option value="Part" selected disabled>Part paid</option>' : '') + '<option value="Paid"'+(cls==="Paid"?' selected':'')+'>Paid</option></select>';
+}
+function setStatus(id, sel){
+  const v = sel.value; cur = id; const c = MDT.customer(id), r = MDT.monthRows(ym()).filter(x => x.c.id === id)[0];
+  if(!c || !r){ render(); return; }
+  if(v === "Paid"){
+    if(r.bal <= 0.004 && r.paid > 0){ render(); return; }
+    $("q-title").textContent = c.name + " — " + MDT.monthLabel(ym()); $("q-date").value = MDT.today(); $("q-amt").value = r.bal > 0 ? r.bal.toFixed(2) : r.due.toFixed(2); $("q-meth").value = "Cash"; $("q-ref").value = ""; $("q-err").textContent = "";
+    MDT.modal("m-quick", true);
+  } else if(v === "Unpaid"){
+    const rec = MDT.get(MDT.payKey(ym(), id)), n = rec && rec.payments ? rec.payments.length : 0;
+    if(n && confirm("Mark " + c.name + " as Unpaid? This removes the " + n + " payment(s) recorded for " + MDT.monthLabel(ym()) + ".")){ rec.payments = []; MDT.put(MDT.payKey(ym(), id), rec); MDT.toast("Marked as unpaid"); }
+    render();
+  } else render();
+}
+function quickCancel(){ MDT.modal("m-quick", false); render(); }
+function quickPaid(){
+  const amt = MDT.num($("q-amt").value); if(amt <= 0) return $("q-err").textContent = "Enter the amount received.";
+  if(!$("q-date").value) return $("q-err").textContent = "Choose the date received.";
+  const rec = getRec(); rec.payments = rec.payments || [];
+  rec.payments.push({ id:MDT.uid(), date:$("q-date").value, amount:MDT.r2(amt), method:$("q-meth").value, ref:$("q-ref").value.trim(), note:"" });
+  if(!MDT.put(MDT.payKey(ym(), cur), rec)) return $("q-err").textContent = "Could not save.";
+  MDT.modal("m-quick", false); render(); MDT.toast("Payment recorded");
+  if(MDT.pdfOK()) receipt(rec.payments.length - 1); else alert("Payment saved, but the PDF tool did not load. Connect to the internet and open Payments to make the receipt.");
+}
 function stPill(s){ return '<span class="pill '+({Paid:"p-green",Unpaid:"p-red","Part paid":"p-amber"}[s]||"p-grey")+'">'+s+'</span>'; }
 function rowsNow(){ const q = $("q").value.toLowerCase().trim(); return MDT.monthRows(ym()).filter(r => !q || r.c.name.toLowerCase().indexOf(q) >= 0); }
 function render(){
@@ -63,12 +106,12 @@ function render(){
   $("tiles").innerHTML = [["Total due",MDT.money(due),""],["Collected",MDT.money(paid),"green"],["Outstanding",MDT.money(bal),bal>0.004?"red":"green"],["Customers paid in full",all.filter(r=>r.status==="Paid").length+" of "+all.length,"amber"]]
     .map(t=>'<div class="tile '+t[2]+'"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>').join("");
   $("rows").innerHTML = rows.length ? rows.map(r => { const last = (r.rec && r.rec.payments || []).map(p=>p.date).sort().pop();
-    return '<tr><td><b>'+MDT.esc(r.c.name)+'</b><div class="hint">'+MDT.esc(r.c.type)+'</div></td><td>'+MDT.esc(r.c.item)+'</td><td class="num">'+MDT.money(r.due)+'</td><td class="num">'+MDT.money(r.paid)+'</td>'
-    + '<td class="num" style="'+(r.bal>0.004?'color:var(--red);font-weight:700':'')+'">'+MDT.money(r.bal)+'</td><td>'+stPill(r.status)+'</td><td>'+(last?MDT.fmtDate(last):'—')+'</td>'
-    + '<td class="num"><button class="btn teal sm" onclick="openPay(\''+r.c.id+'\')">'+(MDT.can("edit")?'Record payment':'View')+'</button></td></tr>'; }).join("")
+    return '<tr><td><b>'+MDT.esc(r.c.name)+'</b><div class="hint">'+MDT.esc(r.c.type)+'</div></td><td class="hm">'+MDT.esc(r.c.item)+'</td><td class="num hm">'+MDT.money(r.due)+'</td><td class="num hm">'+MDT.money(r.paid)+'</td>'
+    + '<td class="num" style="'+(r.bal>0.004?'color:var(--red);font-weight:700':'')+'">'+MDT.money(r.bal)+'</td><td>'+stCell(r)+'</td><td class="hm">'+(last?MDT.fmtDate(last):'—')+'</td>'
+    + '<td class="num"><button class="btn teal sm" onclick="openPay(\''+r.c.id+'\')">'+(MDT.can("edit")?'More':'View')+'</button></td></tr>'; }).join("")
     : '<tr><td colspan="8" class="empty">No customers are billed for this month. Add customers in the Customer Register first.</td></tr>';
   const tot = rows.reduce((a,r)=>({d:a.d+r.due,p:a.p+r.paid}),{d:0,p:0});
-  $("foot").innerHTML = rows.length ? '<tr><td colspan="2">TOTAL ('+rows.length+')</td><td class="num">'+MDT.money(tot.d)+'</td><td class="num">'+MDT.money(tot.p)+'</td><td class="num">'+MDT.money(tot.d-tot.p)+'</td><td colspan="3"></td></tr>' : "";
+  $("foot").innerHTML = rows.length ? '<tr><td>TOTAL ('+rows.length+')</td><td class="hm"></td><td class="num hm">'+MDT.money(tot.d)+'</td><td class="num hm">'+MDT.money(tot.p)+'</td><td class="num">'+MDT.money(tot.d-tot.p)+'</td><td></td><td class="hm"></td><td></td></tr>' : "";
 }
 function openPay(id){
   cur = id; const c = MDT.customer(id); if(!c) return;
