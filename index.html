@@ -24,7 +24,8 @@ function render(){
   const A = [["customers.html","app:customers","Companies and individuals: contact, location, citizenship, province or country, and the monthly fee."],
     ["payments.html","app:payments","Record each month's rental payments and see who has paid, part paid or not paid."],
     ["summary.html","app:summary","Totals for every month and the year. Tap a month for full details. Year report PDF."],
-    ["quotation.html","app:quotation","Make a professional quotation PDF for a customer, with GST, terms and bank details."]];
+    ["quotation.html","app:quotation","Make a professional quotation PDF for a customer, with GST, terms and bank details."],
+    ["contracts.html","app:contracts","Make a partnership agreement for a company or person: 1, 3, 6 or 12 months, with schedules and signatures."]];
   $("apps").innerHTML = A.map(a => '<a class="app" href="'+a[0]+'"><h3>'+MDT.esc(MDT.t(a[1]))+'</h3><p>'+a[2]+'</p></a>').join("");
 }
 window.mdtAfterSync = render; document.addEventListener("DOMContentLoaded", render);

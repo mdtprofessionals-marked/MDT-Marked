@@ -1,7 +1,7 @@
 // MDT Professionals apps — lets the apps open with no internet after the first online visit.
-const CACHE = "mdt-apps-v1";
+const CACHE = "mdt-apps-v2";
 const LOCAL = [
-  "./", "index.html", "mdt.css", "mdt-core.js", "mdt-auth.js", "mdt-passwords.js", "customers.html", "payments.html", "summary.html", "quotation.html", "settings.html"
+  "./", "index.html", "mdt.css", "mdt-core.js", "mdt-auth.js", "mdt-passwords.js", "customers.html", "payments.html", "summary.html", "quotation.html", "contracts.html", "settings.html"
 ];
 const CDN = [
   "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",

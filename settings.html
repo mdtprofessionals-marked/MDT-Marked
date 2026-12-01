@@ -80,7 +80,7 @@ function saveProfile(){
 async function restore(inp){
   const f = inp.files[0]; if(!f) return; try{ const n = MDT.restore(await f.text()); $("b-msg").textContent = "Restored " + n + " records."; MDT.toast("Backup restored"); }catch(e){ $("b-msg").textContent = "That file could not be restored: " + e.message; } inp.value = "";
 }
-const HEAD_LABELS = { short:"Short name (top of every page)", "app:customers":"App name — customers", "app:payments":"App name — payments", "app:summary":"App name — monthly summary", "app:quotation":"App name — quotations", "pdf:summary":"PDF heading — year summary", "pdf:month":"PDF heading — month statement", "pdf:quote":"PDF heading — quotation" };
+const HEAD_LABELS = { short:"Short name (top of every page)", "app:customers":"App name — customers", "app:payments":"App name — payments", "app:summary":"App name — monthly summary", "app:quotation":"App name — quotations", "app:contracts":"App name — partnership contracts", "pdf:summary":"PDF heading — year summary", "pdf:month":"PDF heading — month statement", "pdf:quote":"PDF heading — quotation", "pdf:contract":"PDF heading — partnership agreement" };
 function fillHeads(){ const m = (MDT.get("S-brand") || {}).map || {};
   $("h-grid").innerHTML = Object.keys(HEAD_LABELS).map(k => { const orig = k === "short" ? "MDT" : MDT.TITLES[k];
     return '<div><label class="f">'+HEAD_LABELS[k]+'</label><input data-k="'+k+'" value="'+MDT.esc(m[k] || "")+'" placeholder="'+MDT.esc(orig)+'"></div>'; }).join(""); }

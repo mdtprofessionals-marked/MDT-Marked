@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partnership Contracts</title>
+<script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
+<link rel="stylesheet" href="mdt.css">
+</head><body data-page="contracts.html">
+<div id="mdt-header"></div>
+<div class="wrap">
+  <h1 class="pt" data-t="app:contracts">Partnership Contracts</h1>
+  <p class="sub">Fill in the partner and the money, choose 1, 3, 6 or 12 months, then press “Generate PDF”. Any box you leave empty prints as a blank line to fill in by hand.</p>
+
+  <div class="card"><h2>Agreement</h2><div class="grid g4">
+    <div><label class="f">Agreement ref.</label><input id="a-ref" readonly></div>
+    <div><label class="f">Agreement date</label><input id="a-adate" type="date"></div>
+    <div><label class="f">Period</label><select id="a-period" onchange="calc()"><option value="">— choose —</option><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option></select></div>
+    <div><label class="f">Start date</label><input id="a-start" type="date"></div>
+    <div><label class="f">Status</label><select id="a-status"><option>Draft</option><option>Signed</option><option>Active</option><option>Completed</option><option>Cancelled</option></select></div>
+    <div><label class="f">Equipment belongs to</label><select id="a-owner"><option value="">— choose —</option><option>Partner</option><option>MDT</option></select></div>
+  </div></div>
+
+  <div class="card"><h2>Partner</h2>
+    <div class="grid g3"><div><label class="f">Pick from Customer Register</label><select id="c-pick" onchange="pickCust()"></select></div></div>
+    <div class="grid g2" style="margin-top:10px">
+      <div><label class="f">Partner is a</label><select id="a-ptype"><option value="">— choose —</option><option>Company</option><option>Individual</option></select></div>
+      <div><label class="f">Partner name</label><input id="a-name"></div>
+      <div><label class="f">Registration no. / ID no.</label><input id="a-regno"></div>
+      <div><label class="f">Contact person</label><input id="a-contact"></div>
+      <div><label class="f">Phone</label><input id="a-phone"></div>
+      <div><label class="f">Email</label><input id="a-email"></div>
+      <div><label class="f">Address</label><input id="a-addr"></div>
+      <div><label class="f">Site / location of service</label><input id="a-site"></div>
+      <div><label class="f">Number of participants / users</label><input id="a-parts" inputmode="numeric" oninput="calc()"></div>
+      <div><label class="f">Coverage area (square metres)</label><input id="a-cover" inputmode="numeric"></div>
+    </div></div>
+
+  <div class="card"><h2>Money</h2>
+    <div class="grid g2">
+      <div><label class="f">Hardware kit total cost (K)</label><input id="a-kit" inputmode="decimal" oninput="calc()"></div>
+      <div><label class="f">Initial contribution per participant (K)</label><input id="a-init" inputmode="decimal" oninput="calc()"><div class="hint" id="h-init"></div></div>
+      <div><label class="f">Monthly subscription total cost (K)</label><input id="a-sub" inputmode="decimal" oninput="calc()"></div>
+      <div><label class="f">Monthly contribution per participant (K)</label><input id="a-monthly" inputmode="decimal" oninput="calc()"><div class="hint" id="h-monthly"></div></div>
+    </div>
+    <div class="tiles" style="margin:14px 0 0"><div class="tile"><small>Monthly income</small><b id="o-inc">—</b></div><div class="tile"><small>Monthly surplus</small><b id="o-sur">—</b></div><div class="tile green"><small>Surplus over the period</small><b id="o-tot">—</b></div></div></div>
+
+  <div class="card"><h2>MDT signatory</h2><div class="grid g3">
+    <div><label class="f">MDT signatory name</label><input id="a-mdtName"></div>
+    <div><label class="f">Position</label><input id="a-mdtPos"></div>
+    <div><label class="f">Partner signatory name</label><input id="a-pName"></div></div>
+    <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" id="a-sig" style="width:auto"> Print my saved signature (from Quotations) on the MDT side</label></div>
+
+  <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveA()">Save agreement</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newA()">New agreement</button><span class="hint" id="msg"></span></div>
+
+  <div class="card"><h2>Saved agreements</h2><div class="scroll"><table class="tbl"><thead><tr><th>Ref.</th><th>Partner</th><th>Site</th><th>Period</th><th>Start</th><th>Status</th><th></th></tr></thead><tbody id="saved"></tbody></table></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="mdt-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ["adate","period","start","status","owner","ptype","name","regno","contact","phone","email","addr","site","parts","cover","kit","init","sub","monthly","mdtName","mdtPos","pName"];
+let curKey = null, curRef = "";
+function nextRef(date){
+  const y = (date || MDT.today()).slice(0,4); let max = 0;
+  Object.keys(MDT.load().records).forEach(k => { const m = k.match(/^A-(\d{4})-(\d+)$/); if(m && m[1] === y) max = Math.max(max, +m[2]); });
+  const seq = String(max + 1).padStart(4, "0"); return { key:"A-" + y + "-" + seq, ref:"MDT/PA/" + seq + "/" + y };
+}
+function fillPick(){ $("c-pick").innerHTML = '<option value="">— type details below, or choose a customer —</option>' + MDT.customers().map(c => '<option value="'+c.id+'">'+MDT.esc(c.name)+'</option>').join(""); }
+function pickCust(){ const c = MDT.customer($("c-pick").value); if(!c) return;
+  $("a-name").value = c.name; $("a-contact").value = c.contact || ""; $("a-phone").value = c.phone || ""; $("a-email").value = c.email || ""; $("a-addr").value = [c.addr, MDT.where(c)].filter(Boolean).join(", "); $("a-ptype").value = c.type === "Company" ? "Company" : "Individual"; $("a-pName").value = c.contact || c.name; }
+function read(){ const d = { ref:curRef }; FIELDS.forEach(f => { d[f] = $("a-" + f).value.trim(); }); d.useSig = $("a-sig").checked; return d; }
+function fill(d, key){ curKey = key; curRef = d.ref || ""; $("a-ref").value = curRef; FIELDS.forEach(f => { $("a-" + f).value = d[f] == null ? "" : d[f]; }); $("a-sig").checked = !!d.useSig; fillPick(); calc(); }
+function money(n){ return MDT.money(n); }
+function figs(d){
+  const p = MDT.num(d.parts), m = MDT.num(d.monthly), sub = MDT.num(d.sub), mo = MDT.num(d.period);
+  const have = p > 0 && m > 0, inc = have ? MDT.r2(p * m) : null, sur = (have && sub > 0) ? MDT.r2(inc - sub) : null;
+  return { inc:inc, sur:sur, tot:(sur != null && mo > 0) ? MDT.r2(sur * mo) : null };
+}
+function calc(){
+  const d = read(), F = figs(d), p = MDT.num(d.parts);
+  $("o-inc").textContent = F.inc != null ? money(F.inc) : "—"; $("o-sur").textContent = F.sur != null ? money(F.sur) : "—"; $("o-tot").textContent = F.tot != null ? money(F.tot) : "—";
+  $("h-init").textContent = (p > 0 && MDT.num(d.kit) > 0) ? "K" + MDT.r2(MDT.num(d.kit) / p).toFixed(2) + " per participant would cover the kit exactly." : "";
+  $("h-monthly").textContent = (p > 0 && MDT.num(d.sub) > 0) ? "K" + MDT.r2(MDT.num(d.sub) / p).toFixed(2) + " per participant would cover the subscription exactly." : "";
+}
+function newA(){ const n = nextRef(MDT.today()); fill({ ref:n.ref, adate:MDT.today(), status:"Draft", mdtName:"", mdtPos:"" }, n.key); $("msg").textContent = ""; }
+function saveA(){
+  const d = read(); if(!d.name) return $("msg").textContent = "Please enter the partner's name first.";
+  if(!MDT.put(curKey, d)) return $("msg").textContent = "Could not save."; $("msg").textContent = "Saved " + d.ref; MDT.toast("Agreement saved"); renderSaved();
+}
+function renderSaved(){
+  const list = MDT.list("A-").sort((a,b) => String(b.ref).localeCompare(String(a.ref))), sp = { Draft:"p-grey", Signed:"p-blue", Active:"p-green", Completed:"p-grey", Cancelled:"p-red" };
+  $("saved").innerHTML = list.length ? list.map(a => { const m = a.ref.match(/PA\/(\d+)\/(\d{4})/), k = "A-" + m[2] + "-" + m[1];
+    return '<tr><td><b>'+MDT.esc(a.ref)+'</b></td><td>'+MDT.esc(a.name)+'</td><td>'+MDT.esc(a.site)+'</td><td>'+(a.period ? a.period + (a.period === "1" ? " month" : " months") : "—")+'</td><td>'+(a.start ? MDT.fmtDate(a.start) : "—")+'</td><td><span class="pill '+(sp[a.status]||"p-grey")+'">'+MDT.esc(a.status||"Draft")+'</span></td>'
+    + '<td class="num"><button class="btn ghost sm" onclick="openA(\''+k+'\')">Open</button> <button class="btn ghost sm" onclick="pdfKey(\''+k+'\')">PDF</button> <button class="btn ghost sm needs-edit" onclick="dupA(\''+k+'\')">Copy</button> <button class="btn danger sm needs-admin" onclick="delA(\''+k+'\')">✕</button></td></tr>'; }).join("")
+    : '<tr><td colspan="7" class="empty">No saved agreements yet.</td></tr>';
+}
+function openA(k){ const d = MDT.get(k); if(d){ fill(d, k); window.scrollTo({ top:0, behavior:"smooth" }); $("msg").textContent = "Opened " + d.ref; } }
+function dupA(k){ const d = MDT.get(k); if(!d) return; const n = nextRef(MDT.today()); fill(Object.assign({}, d, { ref:n.ref, adate:MDT.today(), status:"Draft", start:"" }), n.key); window.scrollTo({ top:0, behavior:"smooth" }); $("msg").textContent = "Copied into new agreement " + n.ref + " — press Save."; }
+function delA(k){ if(!MDT.can("admin")) return; const d = MDT.get(k); if(d && confirm("Delete agreement " + d.ref + "?")){ MDT.del(k); if(curKey === k) newA(); renderSaved(); } }
+function pdfKey(k){ const d = MDT.get(k); if(d) buildPdf(d); }
+function pdf(){ buildPdf(read()); }
+
+/* ---------------- the agreement text ---------------- */
+const CLAUSES = [
+ ["1","PURPOSE",[["p","The parties agree to work together so that the Partner and its registered participants have reliable and affordable internet connectivity at the site named in Schedule 1, using a Starlink satellite service supplied and managed by MDT."]]],
+ ["2","AGREEMENT PERIOD",[["p","This Agreement runs for the period chosen in Schedule 1: 1 month, 3 months, 6 months or 12 months. The period starts on the Commencement Date, which is the date shown in Schedule 1 or, if the Partner has not yet paid the initial contributions, the date on which they are paid and held as set out in clause 5."],["p","Before the period ends the parties may renew this Agreement for a new period of 1, 3, 6 or 12 months by signing a written renewal. If nothing is signed, the Agreement ends when the period ends."]]],
+ ["3","THE SERVICE",[["p","MDT will provide:"],["b","Supply and installation of the Starlink hardware startup kit."],["b","Activation and management of the Starlink monthly internet plan."],["b","Shared internet access for the number of participants stated in Schedule 1."],["b","Internet coverage within the area stated in Schedule 1, subject to the site, the equipment position and Starlink service conditions."],["p","Internet speed and availability depend on the Starlink network, weather and local conditions. MDT does not guarantee any particular speed or uninterrupted service."]]],
+ ["4","FINANCIAL TERMS",[["p","The Partner and each participant will pay the initial contribution and the monthly contribution set out in Schedule 2. The initial contribution is a one-off payment toward the hardware kit. The monthly contribution is paid every month during the period toward the monthly subscription."],["p","Contributions are applied only to the hardware kit, the monthly subscription and a surplus reserve for maintenance, repairs and replacement of the equipment. Any other use of the surplus, and any other fee payable to MDT, must be agreed by both parties in writing."],["p","If Starlink changes its prices or service conditions, MDT will tell the Partner in writing as soon as it can. Any change to the contributions must be agreed in writing before it takes effect."]]],
+ ["5","HANDLING OF FUNDS",[["p","All contributions will be held in trust in a bank account in the Partner's name, or in another account that both parties agree in writing, and used only for the purposes in clause 4. The project begins only after the contributions for all participants listed in Schedule 1 have been paid."],["p","The Partner will keep a record of all money received and paid out, and will give MDT and the participants a summary on request."],["p","If the project does not proceed, all contributions will be refunded in full."]]],
+ ["6","RESPONSIBILITIES OF MDT",[["p","MDT will:"],["b","Install the Starlink dish and set up the network at the site."],["b","Set up network security and passwords."],["b","Provide technical support and respond to faults within a reasonable time."],["b","Keep the Starlink account active while the monthly subscription is paid."],["b","Tell the Partner promptly of any change that affects the service."]]],
+ ["7","RESPONSIBILITIES OF THE PARTNER",[["p","The Partner will:"],["b","Register the participants, collect the payments and keep the records."],["b","Hold the contributions in trust and make sure the subscription is paid on time."],["b","Give MDT safe access to the site, a suitable place for the dish and a reliable power supply."],["b","Look after the equipment and make sure participants follow clause 8."]]],
+ ["8","PARTICIPANT TERMS",[["p","Each registered participant agrees to:"],["b","Pay the initial contribution and the monthly contribution in Schedule 2."],["b","Use the internet responsibly, lawfully and respectfully."],["b","Protect network passwords from unauthorised users."],["b","Not use the service for anything illegal, harmful or offensive."],["p","A participant who does not pay for two months in a row, or who breaks these terms, may be suspended by the Partner after written notice."]]],
+ ["9","OWNERSHIP OF EQUIPMENT",[["p","The Starlink equipment belongs to the party chosen in Schedule 1. MDT may inspect and service it during the period. It must not be moved or removed from the site without written notice to the other party."]]],
+ ["10","LIABILITY",[["p","MDT is not liable for outages or slow service caused by Starlink, weather, power failure, damage, misuse or other events outside its control. MDT's total liability under this Agreement is limited to the amount it has actually received under this Agreement."]]],
+ ["11","PRIVACY AND CONFIDENTIALITY",[["p","Each party will keep the other's business and personal information private and will use it only for this Agreement, unless the law requires it to be shared."]]],
+ ["12","ENDING THE AGREEMENT",[["p","Either party may end this Agreement before the period ends by written notice if the other party breaks it and does not fix the problem within the notice period. The notice period is 14 days for a 1-month or 3-month agreement and 30 days for a 6-month or 12-month agreement."],["p","If the Agreement ends early, the equipment stays with its owner, the parties will account for all money received and paid, and the unused part of the contributions will be refunded after the costs already incurred are paid."]]],
+ ["13","DISPUTES AND GENERAL",[["p","The parties will try to settle any dispute by discussion first. If they cannot, either party may refer it to the courts of Papua New Guinea. This Agreement is governed by the laws of Papua New Guinea."],["p","This Agreement, with its Schedules and Annexes, is the whole agreement between the parties on this subject. Any change must be in writing and signed by both parties. It may be signed in counterparts."]]]
+];
+
+function buildPdf(d){
+  if(!MDT.pdfOK()) return alert("The PDF tool did not load. Connect to the internet once, then try again.");
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit:"mm", format:"a4" }), S = MDT.company(), L = 20, W = 170, LH = 4.55, F = figs(d), NV = MDT.NAVY;
+  let y = MDT.pdfHeader(doc, MDT.t("pdf:contract"), d.ref || "");
+  const need = h => { y = MDT.pdfEnsure(doc, y, h); };
+  const wrap = (t, w, fs, bold) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(fs); return doc.splitTextToSize(t, w); };
+  const hgt = (t, ind) => wrap(t, W - (ind||0) - (ind ? 5 : 0), 9.6).length * LH + 1.6;
+  const block = (t, bullet) => { const x = L + (bullet ? 6 : 0), w = W - (bullet ? 11 : 0), ls = wrap(t, w, 9.6); need(ls.length * LH + 1.6); doc.setTextColor(27,42,58);
+    if(bullet){ doc.text("•", L + 2, y + 3.4); } doc.text(ls, x, y + 3.4); y += ls.length * LH + 1.6; };
+  const heading = (t, firstH) => { need(9 + (firstH || 0)); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.setTextColor.apply(doc, NV); doc.text(t, L, y + 4.5); y += 8; doc.setTextColor(27,42,58); };
+  const box = v => (v ? "[X]" : "[  ]");
+  const blank = v => v || "";
+  doc.setFont("helvetica","bold"); doc.setFontSize(17); doc.setTextColor.apply(doc, NV); doc.text("PARTNERSHIP AGREEMENT", 105, y + 6, { align:"center" });
+  doc.setFont("helvetica","normal"); doc.setFontSize(10.5); doc.setTextColor(51,65,85); doc.text("Starlink Community Internet Connectivity", 105, y + 12.5, { align:"center" }); doc.text("MDT Limited and Partner", 105, y + 18, { align:"center" }); y += 25;
+  const STY = { theme:"grid", styles:{ fontSize:9.4, cellPadding:2.4, minCellHeight:8.4, valign:"middle", lineColor:[201,213,228] }, columnStyles:{ 0:{ fontStyle:"bold", fillColor:[234,240,247], cellWidth:64 } }, margin:{ left:L, right:210 - L - W } };
+  heading("SCHEDULE 1: AGREEMENT DETAILS", 40);
+  const per = d.period;
+  doc.autoTable(Object.assign({}, STY, { startY:y, body:[
+    ["Partner is a", box(d.ptype === "Company") + " Company     " + box(d.ptype === "Individual") + " Individual"], ["Partner name", blank(d.name)], ["Registration no. / ID no.", blank(d.regno)], ["Contact person", blank(d.contact)], ["Phone", blank(d.phone)], ["Email", blank(d.email)], ["Address", blank(d.addr)],
+    ["Site / location of service", blank(d.site)], ["Number of participants / users", blank(d.parts)], ["Coverage area (square metres)", blank(d.cover)],
+    ["Agreement period", box(per === "1") + " 1 month   " + box(per === "3") + " 3 months   " + box(per === "6") + " 6 months   " + box(per === "12") + " 12 months"],
+    ["Start date (Commencement Date)", d.start ? MDT.fmtDate(d.start) : "____ / ____ / ________"], ["Equipment ownership", box(d.owner === "Partner") + " Partner     " + box(d.owner === "MDT") + " MDT"] ] }));
+  y = doc.lastAutoTable.finalY + 6;
+  heading("SCHEDULE 2: FINANCIAL TERMS", 40);
+  const km = v => (MDT.num(v) > 0 ? MDT.moneyP(MDT.num(v)) : "K");
+  doc.autoTable(Object.assign({}, STY, { startY:y, columnStyles:{ 0:{ fontStyle:"bold", fillColor:[234,240,247], cellWidth:92 } }, body:[
+    ["Hardware kit total cost", km(d.kit)], ["Initial contribution per participant", km(d.init)], ["Monthly subscription total cost", km(d.sub)], ["Monthly contribution per participant", km(d.monthly)],
+    ["Monthly income (participants x monthly contribution)", F.inc != null ? MDT.moneyP(F.inc) : "K"], ["Monthly surplus (income less subscription)", F.sur != null ? MDT.moneyP(F.sur) : "K"], ["Surplus over the agreement period", F.tot != null ? MDT.moneyP(F.tot) : "K"] ] }));
+  doc.addPage(); y = 18;
+  heading("PARTIES", hgt("This Agreement is made on"));
+  block("This Agreement is made on " + (d.adate ? MDT.fmtDate(d.adate) : "____ / ____ / ________") + " between:");
+  block("(1) MDT LIMITED (also known as " + S.name + "), a company registered in Papua New Guinea and carrying on business in East New Britain Province (\"MDT\"); and", true);
+  block("(2) THE PARTNER named in Schedule 1, being a company or an individual (the \"Partner\").", true);
+  CLAUSES.forEach(c => { heading(c[0] + ".  " + c[1], hgt(c[2][0][1], c[2][0][0] === "b" ? 1 : 0)); c[2].forEach(b => block(b[1], b[0] === "b")); y += 1.5; });
+  // signatures, kept together on one page
+  need(96); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.setTextColor.apply(doc, NV); doc.text("SIGNED BY THE PARTIES", L, y + 4.5); doc.setFont("helvetica","normal"); doc.setFontSize(9.6); doc.setTextColor(27,42,58);
+  doc.text("The parties sign this Agreement on the dates shown below.", L, y + 10); y += 15;
+  const sigBox = (x, who, nm, pos, sig) => { const bw = 82; doc.setDrawColor(201,213,228); doc.setFillColor(234,240,247); doc.rect(x, y, bw, 13, "FD"); doc.rect(x, y, bw, 76);
+    doc.setFont("helvetica","bold"); doc.setFontSize(8.8); doc.setTextColor.apply(doc, NV); doc.text(doc.splitTextToSize(who, bw - 6), x + 3, y + 5.6); doc.setFont("helvetica","normal"); doc.setTextColor(27,42,58);
+    const rows = [["Name:", nm],["Position:", pos],["Signature:", ""],["Date:", ""],["Witness name:", ""],["Witness signature:", ""]];
+    rows.forEach((r,i) => { const ry = y + 13 + 10.5 * (i + 1); doc.setFontSize(8.8); doc.text(r[0], x + 3, ry - 1.5); doc.setDrawColor(100,116,139); doc.line(x + 30, ry, x + bw - 3, ry); if(r[1]){ doc.setFontSize(9.4); doc.text(String(r[1]), x + 31, ry - 1.5); } });
+    if(sig){ try{ doc.addImage(sig, "PNG", x + 31, y + 13 + 31.5 - 16, 40, 16); }catch(e){} } };
+  let sig = null; if(d.useSig){ try{ sig = localStorage.getItem("mdt_sig_default"); }catch(e){} }
+  sigBox(L, "For and on behalf of MDT LIMITED", d.mdtName, d.mdtPos, sig); sigBox(L + 88, "For and on behalf of the PARTNER", d.pName || d.contact, "", null); y += 80;
+  // Annex A
+  doc.addPage(); y = 18; heading("ANNEX A: PARTICIPANT REGISTRATION FORM", 14);
+  block("One form is completed by each participant and given to the Partner, who keeps it with the payment records."); y += 3;
+  doc.autoTable({ startY:y, theme:"grid", body:[["Participant name",""],["Phone",""],["Partner / site", [d.name, d.site].filter(Boolean).join(" - ")],["Initial contribution", km(d.init)],["Monthly commitment", km(d.monthly)],["Signature",""],["Date",""]],
+    styles:{ fontSize:9.6, cellPadding:2.6, minCellHeight:12, valign:"bottom", lineColor:[201,213,228] }, columnStyles:{ 0:{ fontStyle:"bold", fillColor:[234,240,247], cellWidth:46 } }, margin:{ left:L, right:210 - L - W } });
+  y = doc.lastAutoTable.finalY + 6; block("By signing, the participant agrees to the participant terms in clause 8 of this Agreement.");
+  // Annex B
+  doc.addPage(); y = 18; heading("ANNEX B: REGISTER OF PARTICIPANTS", 8);
+  const n = Math.max(30, Math.round(MDT.num(d.parts)));
+  doc.autoTable({ startY:y, head:[["No.","Participant name","Phone","Initial paid","Signature","Date"]], body:Array.from({ length:n }, (_, i) => [i + 1, "", "", "", "", ""]),
+    styles:{ fontSize:8.6, cellPadding:1.6, minCellHeight:7.3, valign:"middle", lineColor:[201,213,228] }, headStyles:{ fillColor:NV, textColor:255 }, rowPageBreak:"avoid", margin:{ left:L, right:210 - L - W, bottom:18 },
+    columnStyles:{ 0:{ cellWidth:10, halign:"center" }, 1:{ cellWidth:52 }, 2:{ cellWidth:28 }, 3:{ cellWidth:19 }, 4:{ cellWidth:42 } } });
+  MDT.pdfSave(doc, MDT.fileDate() + " MDT Partnership Agreement " + (d.name || "Blank") + ".pdf");
+}
+window.mdtAfterSync = () => { renderSaved(); fillPick(); };
+document.addEventListener("DOMContentLoaded", () => { newA(); renderSaved(); });
+</script></body></html>

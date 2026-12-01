@@ -53,8 +53,8 @@ const DEF = { name:"Mera Digital Technologies Limited", short:"MDT", tagline:"Pr
   currency:"PGK", gst:10, validDays:30, bankName:"", bankAcName:"", bankAcNo:"", bankBranch:"", bankSwift:"",
   terms:"1. This quotation is valid for the period shown above.\n2. Prices are in Papua New Guinea Kina (PGK).\n3. A deposit may be required before work begins.\n4. Payment is due within 14 days of the invoice date unless agreed otherwise.", logo:"" };
 MDT.settings = () => Object.assign({}, DEF, MDT.get("S-company") || {});
-const TITLES = { "app:customers":"Customer Register", "app:payments":"Rental Payments", "app:summary":"Monthly Summary", "app:quotation":"Quotations",
-  "pdf:summary":"RENTAL PAYMENTS SUMMARY", "pdf:quote":"QUOTATION", "pdf:month":"MONTHLY RENTAL STATEMENT" };
+const TITLES = { "app:customers":"Customer Register", "app:payments":"Rental Payments", "app:summary":"Monthly Summary", "app:quotation":"Quotations", "app:contracts":"Partnership Contracts",
+  "pdf:summary":"RENTAL PAYMENTS SUMMARY", "pdf:quote":"QUOTATION", "pdf:contract":"PARTNERSHIP AGREEMENT", "pdf:month":"MONTHLY RENTAL STATEMENT" };
 MDT.TITLES = TITLES;
 MDT.t = id => { const b = MDT.get("S-brand"); const v = b && b.map && b.map[id]; return (v && String(v).trim()) || TITLES[id] || id; };
 MDT.company = () => { const s = MDT.settings(), b = MDT.get("S-brand"), sh = b && b.map && b.map.short; return sh && sh.trim() ? Object.assign({}, s, { short:sh.trim() }) : s; };
@@ -110,7 +110,7 @@ MDT.restore = (text) => { const j = JSON.parse(text); if(!j || !j.records) throw
   return n; };
 
 /* ---------- page header ---------- */
-MDT.NAV = [["index.html","Home"],["customers.html","app:customers"],["payments.html","app:payments"],["summary.html","app:summary"],["quotation.html","app:quotation"],["settings.html","Settings"]];
+MDT.NAV = [["index.html","Home"],["customers.html","app:customers"],["payments.html","app:payments"],["summary.html","app:summary"],["quotation.html","app:quotation"],["contracts.html","app:contracts"],["settings.html","Settings"]];
 MDT.header = function(active){
   const co = MDT.company(), A = AUTH(), host = document.getElementById("mdt-header"); if(!host) return;
   const logo = co.logo ? '<img src="'+co.logo+'" alt="">' : MDT.esc(co.short || "MDT");
