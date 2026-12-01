@@ -3,6 +3,7 @@
 <title>Customer Register</title>
 <script src="mdt-passwords.js"></script><script src="mdt-auth.js"></script>
 <link rel="stylesheet" href="mdt.css">
+<style>.filters{display:grid;grid-template-columns:minmax(200px,2fr) repeat(3,minmax(130px,1fr));gap:8px;flex:1 1 100%;min-width:0}@media(max-width:640px){.filters{grid-template-columns:1fr 1fr}.filters #q{grid-column:1/-1}}</style>
 </head><body data-page="customers.html">
 <div id="mdt-header"></div>
 <div class="wrap">
@@ -11,11 +12,11 @@
   <div class="tiles" id="tiles"></div>
   <div class="card">
     <div class="row sp" style="margin-bottom:10px">
-      <div class="row" style="flex:1">
-        <input id="q" placeholder="Search name, phone, location…" style="max-width:260px">
-        <select id="fType" style="max-width:150px"><option value="">All types</option><option>Company</option><option>Individual</option></select>
-        <select id="fCit" style="max-width:160px"><option value="">PNG + Foreigner</option><option>Papua New Guinean</option><option>Foreigner</option></select>
-        <select id="fSt" style="max-width:130px"><option value="">All status</option><option>Active</option><option>Inactive</option></select>
+      <div class="filters">
+        <input id="q" placeholder="Search name, phone, location…">
+        <select id="fType"><option value="">All types</option><option>Company</option><option>Individual</option></select>
+        <select id="fCit"><option value="">PNG + Foreigner</option><option>Papua New Guinean</option><option>Foreigner</option></select>
+        <select id="fSt"><option value="">All status</option><option>Active</option><option>Inactive</option></select>
       </div>
       <div class="row"><button class="btn teal needs-edit" onclick="openForm()">+ Add customer</button><button class="btn ghost" onclick="listPdf()">Customer list PDF</button></div>
     </div>
