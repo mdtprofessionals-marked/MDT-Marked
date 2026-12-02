@@ -42,31 +42,12 @@
     </div>
     <div class="tiles" style="margin:14px 0 0"><div class="tile"><small>Monthly income</small><b id="o-inc">—</b></div><div class="tile"><small>Monthly surplus</small><b id="o-sur">—</b></div><div class="tile green"><small>Surplus over the period</small><b id="o-tot">—</b></div></div></div>
 
-  <div class="card" style="border:2px solid var(--teal);box-shadow:0 4px 14px rgba(19,163,180,.18)"><h2 style="color:var(--teal-d)">✍ MDT signature — sign here</h2>
-    <div class="grid g2"><div><label class="f">MDT signatory name</label><input id="a-mdtName"></div><div><label class="f">Position</label><input id="a-mdtPos"></div></div>
-    <p class="hint" style="margin:10px 0 6px">Sign inside the blue box with your finger. It prints on the PDF on the signature line.</p>
-    <div class="grid g2" style="align-items:end">
-      <div style="position:relative;border:3px solid var(--teal);border-radius:12px;background:#effbfd;max-width:440px;width:100%">
-        <canvas id="sigM" width="440" height="190" style="width:100%;height:auto;display:block;touch-action:none;border-radius:9px;position:relative;z-index:2"></canvas>
-        <div style="position:absolute;left:14px;bottom:34px;right:14px;border-bottom:2px solid #7fc9d3;z-index:1"></div>
-        <div style="position:absolute;left:16px;bottom:10px;font-size:12px;font-weight:700;color:#4a9aa5;letter-spacing:.06em;z-index:1">✕  SIGN ABOVE THE LINE</div>
-      </div>
-      <div><label class="f">Date signed</label><input id="a-mdtDate" type="date"></div>
-    </div>
-    <div class="row" style="margin-top:10px"><button class="btn ghost sm" onclick="pads.sigM.clear()">Clear signature</button><button class="btn ghost sm" onclick="sigSaveDefault()">Save as my default on this device</button><button class="btn ghost sm" onclick="sigUseDefault()">Use my saved signature</button></div></div>
-  <div class="card" style="border:2px solid var(--teal);box-shadow:0 4px 14px rgba(19,163,180,.18)"><h2 style="color:var(--teal-d)">✍ Partner signature — sign here</h2>
-    <div class="grid g2"><div><label class="f">Partner signatory name</label><input id="a-pName"></div></div>
-    <p class="hint" style="margin:10px 0 6px">Sign inside the blue box with your finger. It prints on the PDF on the signature line.</p>
-    <div class="grid g2" style="align-items:end">
-      <div style="position:relative;border:3px solid var(--teal);border-radius:12px;background:#effbfd;max-width:440px;width:100%">
-        <canvas id="sigP" width="440" height="190" style="width:100%;height:auto;display:block;touch-action:none;border-radius:9px;position:relative;z-index:2"></canvas>
-        <div style="position:absolute;left:14px;bottom:34px;right:14px;border-bottom:2px solid #7fc9d3;z-index:1"></div>
-        <div style="position:absolute;left:16px;bottom:10px;font-size:12px;font-weight:700;color:#4a9aa5;letter-spacing:.06em;z-index:1">✕  SIGN ABOVE THE LINE</div>
-      </div>
-      <div><label class="f">Date signed</label><input id="a-pDate" type="date"></div>
-    </div>
-    <div class="row" style="margin-top:10px"><button class="btn ghost sm" onclick="pads.sigP.clear()">Clear signature</button></div></div>
-  <p class="hint" id="sig-msg" style="margin:-6px 0 14px"></p>
+  <div class="card"><h2>MDT signatory</h2><div class="grid g3">
+    <div><label class="f">MDT signatory name</label><input id="a-mdtName"></div>
+    <div><label class="f">Position</label><input id="a-mdtPos"></div>
+    <div><label class="f">Partner signatory name</label><input id="a-pName"></div></div>
+    <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" id="a-sig" style="width:auto"> Print my saved signature (from Quotations) on the MDT side</label></div>
+
   <div class="row" style="margin-bottom:14px"><button class="btn teal needs-edit" onclick="saveA()">Save agreement</button><button class="btn" onclick="pdf()">Generate PDF</button><button class="btn ghost needs-edit" onclick="newA()">New agreement</button><span class="hint" id="msg"></span></div>
 
   <div class="card"><h2>Saved agreements</h2><div class="scroll"><table class="tbl"><thead><tr><th>Ref.</th><th>Partner</th><th>Site</th><th>Period</th><th>Start</th><th>Status</th><th></th></tr></thead><tbody id="saved"></tbody></table></div></div>
@@ -77,22 +58,8 @@
 <script src="mdt-core.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const FIELDS = ["adate","period","start","status","owner","ptype","name","regno","contact","phone","email","addr","site","parts","cover","kit","init","sub","monthly","mdtName","mdtPos","mdtDate","pName","pDate"];
+const FIELDS = ["adate","period","start","status","owner","ptype","name","regno","contact","phone","email","addr","site","parts","cover","kit","init","sub","monthly","mdtName","mdtPos","pName"];
 let curKey = null, curRef = "";
-function makePad(id, onSign){
-  const cv = $(id), c = cv.getContext("2d"); c.lineWidth = 3; c.lineCap = "round"; c.lineJoin = "round"; c.strokeStyle = "#0b2545";
-  let drawing = false, last = null; const o = { data:"" };
-  const pt = e => { const r = cv.getBoundingClientRect(); return { x:(e.clientX - r.left) * cv.width / r.width, y:(e.clientY - r.top) * cv.height / r.height }; };
-  cv.addEventListener("pointerdown", e => { drawing = true; last = pt(e); try{ cv.setPointerCapture(e.pointerId); }catch(x){} c.beginPath(); c.arc(last.x, last.y, 1.2, 0, 7); c.fillStyle = "#0b2545"; c.fill(); e.preventDefault(); });
-  cv.addEventListener("pointermove", e => { if(!drawing) return; const p = pt(e); c.beginPath(); c.moveTo(last.x, last.y); c.lineTo(p.x, p.y); c.stroke(); last = p; e.preventDefault(); });
-  ["pointerup","pointercancel","pointerleave"].forEach(ev => cv.addEventListener(ev, () => { if(drawing){ drawing = false; o.data = cv.toDataURL("image/png"); if(onSign) onSign(); } }));
-  o.clear = () => { c.clearRect(0, 0, cv.width, cv.height); o.data = ""; };
-  o.show = d => { o.clear(); if(!d) return; const im = new Image(); im.onload = () => { c.drawImage(im, 0, 0, cv.width, cv.height); o.data = d; }; im.src = d; };
-  return o;
-}
-const pads = { sigM:makePad("sigM", () => { if(!$("a-mdtDate").value) $("a-mdtDate").value = MDT.today(); }), sigP:makePad("sigP", () => { if(!$("a-pDate").value) $("a-pDate").value = MDT.today(); }) };
-function sigSaveDefault(){ if(!pads.sigM.data) return $("sig-msg").textContent = "Sign in the MDT box first."; try{ localStorage.setItem("mdt_sig_default", pads.sigM.data); $("sig-msg").textContent = "Saved on this device."; }catch(e){ $("sig-msg").textContent = "Could not save."; } }
-function sigUseDefault(){ let d = null; try{ d = localStorage.getItem("mdt_sig_default"); }catch(e){} if(!d) return $("sig-msg").textContent = "No saved signature on this device yet."; pads.sigM.show(d); $("sig-msg").textContent = ""; }
 function nextRef(date){
   const y = (date || MDT.today()).slice(0,4); let max = 0;
   Object.keys(MDT.load().records).forEach(k => { const m = k.match(/^A-(\d{4})-(\d+)$/); if(m && m[1] === y) max = Math.max(max, +m[2]); });
@@ -101,8 +68,8 @@ function nextRef(date){
 function fillPick(){ $("c-pick").innerHTML = '<option value="">— type details below, or choose a customer —</option>' + MDT.customers().map(c => '<option value="'+c.id+'">'+MDT.esc(c.name)+'</option>').join(""); }
 function pickCust(){ const c = MDT.customer($("c-pick").value); if(!c) return;
   $("a-name").value = c.name; $("a-contact").value = c.contact || ""; $("a-phone").value = c.phone || ""; $("a-email").value = c.email || ""; $("a-addr").value = [c.addr, MDT.where(c)].filter(Boolean).join(", "); $("a-ptype").value = c.type === "Company" ? "Company" : "Individual"; $("a-pName").value = c.contact || c.name; }
-function read(){ const d = { ref:curRef }; FIELDS.forEach(f => { d[f] = $("a-" + f).value.trim(); }); d.sigM = pads.sigM.data; d.sigP = pads.sigP.data; return d; }
-function fill(d, key){ curKey = key; curRef = d.ref || ""; $("a-ref").value = curRef; FIELDS.forEach(f => { $("a-" + f).value = d[f] == null ? "" : d[f]; }); pads.sigM.show(d.sigM || ""); pads.sigP.show(d.sigP || ""); fillPick(); calc(); }
+function read(){ const d = { ref:curRef }; FIELDS.forEach(f => { d[f] = $("a-" + f).value.trim(); }); d.useSig = $("a-sig").checked; return d; }
+function fill(d, key){ curKey = key; curRef = d.ref || ""; $("a-ref").value = curRef; FIELDS.forEach(f => { $("a-" + f).value = d[f] == null ? "" : d[f]; }); $("a-sig").checked = !!d.useSig; fillPick(); calc(); }
 function money(n){ return MDT.money(n); }
 function figs(d){
   const p = MDT.num(d.parts), m = MDT.num(d.monthly), sub = MDT.num(d.sub), mo = MDT.num(d.period);
@@ -115,7 +82,7 @@ function calc(){
   $("h-init").textContent = (p > 0 && MDT.num(d.kit) > 0) ? "K" + MDT.r2(MDT.num(d.kit) / p).toFixed(2) + " per participant would cover the kit exactly." : "";
   $("h-monthly").textContent = (p > 0 && MDT.num(d.sub) > 0) ? "K" + MDT.r2(MDT.num(d.sub) / p).toFixed(2) + " per participant would cover the subscription exactly." : "";
 }
-function newA(){ const n = nextRef(MDT.today()); let ds = ""; try{ ds = localStorage.getItem("mdt_sig_default") || ""; }catch(e){} fill({ ref:n.ref, adate:MDT.today(), status:"Draft", mdtName:"", mdtPos:"", sigM:ds, mdtDate:ds ? MDT.today() : "" }, n.key); $("msg").textContent = ""; }
+function newA(){ const n = nextRef(MDT.today()); fill({ ref:n.ref, adate:MDT.today(), status:"Draft", mdtName:"", mdtPos:"" }, n.key); $("msg").textContent = ""; }
 function saveA(){
   const d = read(); if(!d.name) return $("msg").textContent = "Please enter the partner's name first.";
   if(!MDT.put(curKey, d)) return $("msg").textContent = "Could not save."; $("msg").textContent = "Saved " + d.ref; MDT.toast("Agreement saved"); renderSaved();
@@ -185,15 +152,15 @@ function buildPdf(d){
   block("(2) THE PARTNER named in Schedule 1, being a company or an individual (the \"Partner\").", true);
   CLAUSES.forEach(c => { heading(c[0] + ".  " + c[1], hgt(c[2][0][1], c[2][0][0] === "b" ? 1 : 0)); c[2].forEach(b => block(b[1], b[0] === "b")); y += 1.5; });
   // signatures, kept together on one page
-  need(106); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.setTextColor.apply(doc, NV); doc.text("SIGNED BY THE PARTIES", L, y + 4.5); doc.setFont("helvetica","normal"); doc.setFontSize(9.6); doc.setTextColor(27,42,58);
+  need(96); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.setTextColor.apply(doc, NV); doc.text("SIGNED BY THE PARTIES", L, y + 4.5); doc.setFont("helvetica","normal"); doc.setFontSize(9.6); doc.setTextColor(27,42,58);
   doc.text("The parties sign this Agreement on the dates shown below.", L, y + 10); y += 15;
-  const sigBox = (x, who, nm, pos, sig, date) => { const bw = 82, hs = [10.5, 10.5, 20, 10.5, 10.5, 10.5], tot = 13 + hs.reduce((a,b) => a + b, 0);
-    doc.setDrawColor(201,213,228); doc.setFillColor(234,240,247); doc.rect(x, y, bw, 13, "FD"); doc.rect(x, y, bw, tot);
+  const sigBox = (x, who, nm, pos, sig) => { const bw = 82; doc.setDrawColor(201,213,228); doc.setFillColor(234,240,247); doc.rect(x, y, bw, 13, "FD"); doc.rect(x, y, bw, 76);
     doc.setFont("helvetica","bold"); doc.setFontSize(8.8); doc.setTextColor.apply(doc, NV); doc.text(doc.splitTextToSize(who, bw - 6), x + 3, y + 5.6); doc.setFont("helvetica","normal"); doc.setTextColor(27,42,58);
-    const rows = [["Name:", nm],["Position:", pos],["Signature:", ""],["Date:", date ? MDT.fmtDate(date) : ""],["Witness name:", ""],["Witness signature:", ""]]; let ry = y + 13;
-    rows.forEach((r,i) => { ry += hs[i]; doc.setFontSize(8.8); doc.text(r[0], x + 3, ry - 1.5); doc.setDrawColor(100,116,139); doc.line(x + 30, ry, x + bw - 3, ry); if(r[1]){ doc.setFontSize(9.4); doc.text(String(r[1]), x + 31, ry - 1.5); }
-      if(i === 2 && sig){ try{ doc.addImage(sig, "PNG", x + 31, ry - 13.8, 38, 16.4); }catch(e){} } }); };
-  sigBox(L, "For and on behalf of MDT LIMITED", d.mdtName, d.mdtPos, d.sigM, d.mdtDate); sigBox(L + 88, "For and on behalf of the PARTNER", d.pName || d.contact, "", d.sigP, d.pDate); y += 90;
+    const rows = [["Name:", nm],["Position:", pos],["Signature:", ""],["Date:", ""],["Witness name:", ""],["Witness signature:", ""]];
+    rows.forEach((r,i) => { const ry = y + 13 + 10.5 * (i + 1); doc.setFontSize(8.8); doc.text(r[0], x + 3, ry - 1.5); doc.setDrawColor(100,116,139); doc.line(x + 30, ry, x + bw - 3, ry); if(r[1]){ doc.setFontSize(9.4); doc.text(String(r[1]), x + 31, ry - 1.5); } });
+    if(sig){ try{ doc.addImage(sig, "PNG", x + 31, y + 13 + 31.5 - 16, 40, 16); }catch(e){} } };
+  let sig = null; if(d.useSig){ try{ sig = localStorage.getItem("mdt_sig_default"); }catch(e){} }
+  sigBox(L, "For and on behalf of MDT LIMITED", d.mdtName, d.mdtPos, sig); sigBox(L + 88, "For and on behalf of the PARTNER", d.pName || d.contact, "", null); y += 80;
   // Annex A
   doc.addPage(); y = 18; heading("ANNEX A: PARTICIPANT REGISTRATION FORM", 14);
   block("One form is completed by each participant and given to the Partner, who keeps it with the payment records."); y += 3;
