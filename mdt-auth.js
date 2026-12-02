@@ -37,7 +37,7 @@
   };
   if(window.MDT_NOGATE) return;
   var stored = null; try{ stored = JSON.parse(localStorage.getItem(KEY)); }catch(e){}
-  var MAX_AGE = 24*60*60*1000;
+  var MAX_AGE = 7*60*1000;   // log out after 7 minutes of no activity
   function fresh(st){ return st && typeof st.t === "number" && (Date.now() - st.t) < MAX_AGE && st.t <= Date.now() + 60000; }
   if(stored && PW[stored.role] && stored.h === PW[stored.role] && fresh(stored)) AUTH.role = stored.role;
   function logout(){ try{ localStorage.removeItem(KEY); }catch(e){} location.reload(); }
@@ -47,7 +47,12 @@
     if(!AUTH.can("edit")) cl.add("mdt-ro");
     if(!AUTH.can("admin")) cl.add("mdt-noadmin");
     if(!AUTH.can("brand")) cl.add("mdt-nodev");
-    setInterval(function(){ var st=null; try{ st = JSON.parse(localStorage.getItem(KEY)); }catch(e){} if(!fresh(st)) logout(); }, 60000);
+
+  // auto log out after 7 minutes without touching the screen (every device, every page)
+  var __last = 0;
+  function bump(){ var n = Date.now(); if(n - __last < 5000) return; __last = n; try{ var s = JSON.parse(localStorage.getItem(KEY)); if(s && fresh(s)){ s.t = n; localStorage.setItem(KEY, JSON.stringify(s)); } }catch(e){} }
+  ["pointerdown","keydown","touchstart","scroll","mousemove","input"].forEach(function(ev){ document.addEventListener(ev, bump, {passive:true, capture:true}); });
+    setInterval(function(){ var st=null; try{ st = JSON.parse(localStorage.getItem(KEY)); }catch(e){} if(!fresh(st)) logout(); }, 15000);
     document.addEventListener("visibilitychange", function(){ if(!document.hidden){ var st=null; try{ st = JSON.parse(localStorage.getItem(KEY)); }catch(e){} if(!fresh(st)) logout(); } });
     return;
   }
